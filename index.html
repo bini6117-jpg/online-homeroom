@@ -805,6 +805,103 @@
     margin-bottom: 8px;
     font-size: 0.88rem;
   }
+  .cal-day.holiday { color: #dc2626; font-weight: 800; }
+  .tab-row {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 14px;
+    border-bottom: 1.5px solid var(--border);
+    padding-bottom: 8px;
+  }
+  .tab-btn {
+    background: var(--surface-soft);
+    color: var(--text-muted);
+    border: 1px solid var(--border);
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 0.84rem;
+    font-weight: 700;
+  }
+  .tab-btn.active {
+    background: var(--primary);
+    color: #fff;
+    border-color: var(--primary);
+  }
+  .dm-reply-box {
+    margin-top: 8px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    font-size: 0.86rem;
+  }
+  .chat-messages-box {
+    height: 320px;
+    overflow-y: auto;
+    background: #f8fafc;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .chat-msg {
+    display: flex;
+    flex-direction: column;
+    max-width: 82%;
+  }
+  .chat-msg.mine {
+    align-self: flex-end;
+    align-items: flex-end;
+  }
+  .chat-msg.theirs {
+    align-self: flex-start;
+    align-items: flex-start;
+  }
+  .chat-meta {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    margin-bottom: 3px;
+  }
+  .chat-bubble {
+    padding: 8px 12px;
+    border-radius: 12px;
+    font-size: 0.88rem;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .chat-msg.mine .chat-bubble {
+    background: var(--primary);
+    color: #fff;
+    border-bottom-right-radius: 4px;
+  }
+  .chat-msg.theirs .chat-bubble {
+    background: #fff;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-bottom-left-radius: 4px;
+  }
+  .chat-att-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 5px;
+    padding: 5px 9px;
+    border-radius: 8px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-decoration: none;
+    background: rgba(255,255,255,0.2);
+    color: inherit;
+    border: 1px solid rgba(0,0,0,0.12);
+  }
+  .chat-msg.theirs .chat-att-link {
+    background: var(--surface-soft);
+    color: var(--primary);
+  }
   .comment-item.secret-item {
     background: #faf5ff;
     border: 1px solid #e9d5ff;
@@ -1096,6 +1193,7 @@
     <div class="admin-bar-actions">
       <button type="button" class="btn-amber" id="newPostBtn">➕ 새 공지 작성</button>
       <button type="button" class="btn-soft" id="openDmInboxBtn">📬 1:1 메시지함 <span id="dmCountBadge">(0)</span></button>
+      <button type="button" class="btn-soft" id="openChatListBtn">💬 1:1 채팅방 <span id="chatCountBadge">(0)</span></button>
       <button type="button" class="btn-soft" id="editSettingsBtn">⚙️ 학교·날씨·설정</button>
     </div>
   </div>
@@ -1342,27 +1440,59 @@
   </div>
 </div>
 
-<!-- 1:1 Direct Message Send Modal (Student -> Teacher) -->
+<!-- 1:1 Direct Message Send / Check Modal (Student & Parent <-> Teacher) -->
 <div class="modal-backdrop" id="dmSendModal">
   <div class="modal">
-    <h2>💌 담임 선생님께 1:1 메시지 보내기</h2>
-    <p class="hint-text" style="margin-top:0; margin-bottom:12px;">보낸 메시지는 담임 선생님만 볼 수 있으며, 다른 학생에게는 절대 공개되지 않아요.</p>
-    <div class="field">
-      <label for="dmSenderName">이름</label>
-      <input type="text" id="dmSenderName" placeholder="예: 김민수">
+    <h2>💌 담임 선생님과 1:1 메시지</h2>
+    <div class="tab-row">
+      <button type="button" class="tab-btn active" id="dmTabWrite">✉️ 새 메시지 보내기</button>
+      <button type="button" class="tab-btn" id="dmTabMy">🔍 내 메시지·답장 확인</button>
     </div>
-    <div class="field">
-      <label for="dmSenderInfo">번호 또는 연락처 (선택)</label>
-      <input type="text" id="dmSenderInfo" placeholder="예: 3번 또는 010-1234-5678">
+
+    <div id="dmWritePane">
+      <p class="hint-text" style="margin-top:0; margin-bottom:10px;">보낸 메시지는 담임 선생님만 볼 수 있어요. 비밀번호로 나중에 수정하거나 답장을 확인할 수 있습니다.</p>
+      <div class="field">
+        <label>보내는 분 구분</label>
+        <div class="cat-pill-group" id="dmRoleGroup">
+          <button type="button" class="cat-pill active" data-role="학생">🎓 학생</button>
+          <button type="button" class="cat-pill" data-role="학부모">👪 학부모</button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="dmSenderName">학생 이름</label>
+        <input type="text" id="dmSenderName" placeholder="예: 김민수">
+      </div>
+      <div class="field">
+        <label for="dmSenderInfo">번호 또는 연락처 (선택)</label>
+        <input type="text" id="dmSenderInfo" placeholder="예: 3번 또는 010-1234-5678">
+      </div>
+      <div class="field">
+        <label for="dmPasswordInput">확인·수정용 비밀번호</label>
+        <input type="password" id="dmPasswordInput" placeholder="나중에 내 메시지 확인·수정 시 필요">
+      </div>
+      <div class="field">
+        <label for="dmContentInput">메시지 내용</label>
+        <textarea id="dmContentInput" placeholder="선생님께 궁금한 점이나 전달할 이야기를 적어주세요."></textarea>
+      </div>
+      <p class="error-text" id="dmSendError" style="display:none;"></p>
+      <div class="modal-footer">
+        <button type="button" class="btn-soft" id="dmSendCancelBtn">닫기</button>
+        <button type="button" class="btn-primary" id="dmSendSubmitBtn">선생님께 보내기</button>
+      </div>
     </div>
-    <div class="field">
-      <label for="dmContentInput">메시지 내용</label>
-      <textarea id="dmContentInput" placeholder="선생님께 궁금한 점이나 전달할 이야기를 적어주세요."></textarea>
-    </div>
-    <p class="error-text" id="dmSendError" style="display:none;"></p>
-    <div class="modal-footer">
-      <button type="button" class="btn-soft" id="dmSendCancelBtn">취소</button>
-      <button type="button" class="btn-primary" id="dmSendSubmitBtn">선생님께 보내기</button>
+
+    <div id="dmMyPane" style="display:none;">
+      <p class="hint-text" style="margin-top:0; margin-bottom:10px;">보낼 때 입력한 학생 이름과 비밀번호로 내 메시지와 선생님 답장을 확인하고 수정할 수 있어요.</p>
+      <div style="display:grid; grid-template-columns:1fr 1fr auto; gap:8px; margin-bottom:10px;">
+        <input type="text" id="dmLookupName" placeholder="학생 이름">
+        <input type="password" id="dmLookupPw" placeholder="비밀번호">
+        <button type="button" class="btn-primary btn-sm" id="dmLookupBtn">조회</button>
+      </div>
+      <p class="error-text" id="dmLookupError" style="display:none;"></p>
+      <div id="dmMyList" style="max-height:300px; overflow-y:auto;"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn-soft" id="dmMyCloseBtn">닫기</button>
+      </div>
     </div>
   </div>
 </div>
@@ -1370,11 +1500,73 @@
 <!-- 1:1 Direct Message Inbox Modal (Admin Only) -->
 <div class="modal-backdrop" id="dmInboxModal">
   <div class="modal">
-    <h2>📬 1:1 학생 메시지함</h2>
-    <p class="hint-text" style="margin-top:0; margin-bottom:12px;">담임 관리자만 열람할 수 있습니다. 확인 및 대화가 끝난 메시지는 삭제해 주세요.</p>
+    <h2>📬 1:1 메시지함</h2>
+    <p class="hint-text" style="margin-top:0; margin-bottom:12px;">담임 관리자만 열람할 수 있습니다. 답장을 남기거나 대화가 끝난 메시지는 삭제해 주세요.</p>
     <div id="dmInboxList"></div>
     <div class="modal-footer">
       <button type="button" class="btn-soft" id="dmInboxCloseBtn">닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- 1:1 Chat Room List Modal (Admin Only) -->
+<div class="modal-backdrop" id="chatListModal">
+  <div class="modal">
+    <h2>💬 1:1 실시간 채팅방 목록</h2>
+    <p class="hint-text" style="margin-top:0; margin-bottom:12px;">학생·학부모가 시작한 1:1 채팅방입니다. 대화가 끝나면 삭제할 수 있어요.</p>
+    <div id="chatRoomsList"></div>
+    <div class="modal-footer">
+      <button type="button" class="btn-soft" id="chatListCloseBtn">닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- 1:1 Chat Room Modal (Student/Parent & Admin) -->
+<div class="modal-backdrop" id="chatModal">
+  <div class="modal">
+    <h2 id="chatModalTitle">💬 담임 선생님과 1:1 채팅</h2>
+    <div id="chatEnterPane">
+      <p class="hint-text" style="margin-top:0; margin-bottom:10px;">학생/학부모 구분과 학생 이름, 비밀번호를 입력하면 채팅방이 열립니다. 같은 정보로 다시 들어오면 이전 대화가 이어져요.</p>
+      <div class="field">
+        <label>구분</label>
+        <div class="cat-pill-group" id="chatRoleGroup">
+          <button type="button" class="cat-pill active" data-role="학생">🎓 학생</button>
+          <button type="button" class="cat-pill" data-role="학부모">👪 학부모</button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="chatStudentName">학생 이름</label>
+        <input type="text" id="chatStudentName" placeholder="예: 김민수">
+      </div>
+      <div class="field">
+        <label for="chatContactInfo">번호 또는 연락처 (선택)</label>
+        <input type="text" id="chatContactInfo" placeholder="예: 3번 또는 010-1234-5678">
+      </div>
+      <div class="field">
+        <label for="chatPwInput">채팅방 비밀번호</label>
+        <input type="password" id="chatPwInput" placeholder="재입장 시 사용할 비밀번호">
+      </div>
+      <p class="error-text" id="chatEnterError" style="display:none;"></p>
+      <div class="modal-footer">
+        <button type="button" class="btn-soft" id="chatEnterCancelBtn">취소</button>
+        <button type="button" class="btn-primary" id="chatEnterBtn">채팅 시작하기</button>
+      </div>
+    </div>
+
+    <div id="chatRoomPane" style="display:none;">
+      <div id="chatRoomSub" style="font-size:0.82rem; color:var(--text-muted); margin-bottom:8px;"></div>
+      <div class="chat-messages-box" id="chatMessagesBox"></div>
+      <div style="display:flex; gap:6px; align-items:center; margin-bottom:6px;">
+        <input type="file" id="chatFileInput" style="display:none;">
+        <button type="button" class="btn-soft btn-sm" id="chatAttachBtn" title="파일 첨부">📎 파일</button>
+        <input type="text" id="chatMsgInput" placeholder="메시지를 입력하세요..." style="flex:1;">
+        <button type="button" class="btn-primary btn-sm" id="chatSendBtn">전송</button>
+      </div>
+      <div id="chatAttachPreview" class="hint-text" style="display:none; margin:0 0 6px;"></div>
+      <p class="error-text" id="chatRoomError" style="display:none;"></p>
+      <div class="modal-footer">
+        <button type="button" class="btn-soft" id="chatCloseBtn">닫기</button>
+      </div>
     </div>
   </div>
 </div>
@@ -1429,6 +1621,52 @@
   let selectedAudiences = ["학생", "학부모"];
   let activeAudFilter = "ALL";
   let secretModeByPost = {}; // postId -> boolean
+  let editingCalId = null;
+  let dmSelectedRole = "학생";
+  let dmLookupCredentials = { name: "", pw: "" };
+  let chatSelectedRole = "학생";
+  let activeChatRoom = null;
+  let activeChatPw = "";
+  let chatPendingFile = null;
+  let chatPollTimer = null;
+
+  // Korean public holidays (2025-2030: fixed + accurate lunar)
+  const KR_HOLIDAYS = (() => {
+    const map = {};
+    const add = (d, name) => { if (!map[d]) map[d] = name; };
+    const pad = (n) => String(n).padStart(2, "0");
+    const addOffset = (iso, days) => {
+      const [y, m, d] = iso.split("-").map(Number);
+      const dt = new Date(y, m - 1, d + days);
+      return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
+    };
+    const fixed = [
+      ["01-01", "신정"], ["03-01", "삼일"], ["05-05", "어린"], ["06-06", "현충"],
+      ["08-15", "광복"], ["10-03", "개천"], ["10-09", "한글"], ["12-25", "성탄"],
+    ];
+    const lunar = {
+      2025: { seol: "2025-01-29", buddha: "2025-05-05", chuseok: "2025-10-06" },
+      2026: { seol: "2026-02-17", buddha: "2026-05-24", chuseok: "2026-09-25" },
+      2027: { seol: "2027-02-07", buddha: "2027-05-13", chuseok: "2027-09-15" },
+      2028: { seol: "2028-01-27", buddha: "2028-05-02", chuseok: "2028-10-03" },
+      2029: { seol: "2029-02-13", buddha: "2029-05-20", chuseok: "2029-09-22" },
+      2030: { seol: "2030-02-03", buddha: "2030-05-09", chuseok: "2030-09-12" },
+    };
+    for (let y = 2025; y <= 2030; y++) {
+      fixed.forEach(([md, name]) => add(`${y}-${md}`, name));
+      const l = lunar[y];
+      if (l) {
+        add(addOffset(l.seol, -1), "설날");
+        add(l.seol, "설날");
+        add(addOffset(l.seol, 1), "설날");
+        add(l.buddha, "부처");
+        add(addOffset(l.chuseok, -1), "추석");
+        add(l.chuseok, "추석");
+        add(addOffset(l.chuseok, 1), "추석");
+      }
+    }
+    return map;
+  })();
 
   // Calendar state (KST today)
   function getTodayKST() {
@@ -1559,6 +1797,13 @@
     dmHeaderBtn.onclick = openDmSendModal;
     headerActions.appendChild(dmHeaderBtn);
 
+    const chatHeaderBtn = document.createElement("button");
+    chatHeaderBtn.type = "button";
+    chatHeaderBtn.className = "btn-dm-header";
+    chatHeaderBtn.textContent = "💬 담임 1:1 채팅";
+    chatHeaderBtn.onclick = openStudentChatModal;
+    headerActions.appendChild(chatHeaderBtn);
+
     const refreshBtn = document.createElement("button");
     refreshBtn.type = "button";
     refreshBtn.className = "btn-board";
@@ -1578,6 +1823,7 @@
       $("teacherLabel").textContent = s.teacher_name || "담임 선생님";
       $("syncText").textContent = `실시간 반영 중 (수정 ${s.revision || 1}회 · ${s.last_updated || ""})`;
       $("dmCountBadge").textContent = `(${(state.direct_messages || []).length})`;
+      $("chatCountBadge").textContent = `(${(state.chat_rooms || []).length})`;
       $("addCalEventBtn").style.display = "inline-flex";
 
       const logoutBtn = document.createElement("button");
@@ -1645,8 +1891,10 @@
       btn.type = "button";
       btn.className = "cal-day";
       if (cur.getMonth() !== calMonth) btn.classList.add("other-month");
+      const holName = KR_HOLIDAYS[curStr];
       if (dow === 0) btn.classList.add("sun");
       if (dow === 6) btn.classList.add("sat");
+      if (holName) btn.classList.add("holiday");
       if (curStr === todayStr) btn.classList.add("today");
       if (curStr === selectedCalDate) btn.classList.add("selected");
 
@@ -1656,8 +1904,15 @@
 
       const tags = document.createElement("div");
       tags.className = "cal-tags";
+      if (holName) {
+        const hTag = document.createElement("span");
+        hTag.className = "cal-tag tag-red";
+        hTag.textContent = holName.slice(0, 2);
+        hTag.title = `공휴일: ${holName}`;
+        tags.appendChild(hTag);
+      }
       const dayEvents = eventsByDate[curStr] || [];
-      dayEvents.slice(0, 2).forEach((ev) => {
+      dayEvents.slice(0, holName ? 1 : 2).forEach((ev) => {
         const tag = document.createElement("span");
         tag.className = `cal-tag tag-${ev.color || "blue"}`;
         const shortTxt = String(ev.title || "").replace(/\s+/g, "").slice(0, 2) || "일정";
@@ -1678,7 +1933,8 @@
       grid.appendChild(btn);
     }
 
-    $("calSelectedDateText").textContent = `${selectedCalDate} 일정`;
+    const selHol = KR_HOLIDAYS[selectedCalDate];
+    $("calSelectedDateText").textContent = `${selectedCalDate}${selHol ? ` · 공휴일(${selHol})` : ""} 일정`;
     const listEl = $("calEventsList");
     const dayEvs = (state.calendar_events || []).filter((e) => e.event_date === selectedCalDate);
     if (!dayEvs.length) {
@@ -1695,6 +1951,24 @@
           </div>
         `;
         if (effectiveAdmin()) {
+          const btnWrap = document.createElement("div");
+          btnWrap.style.cssText = "display:flex; gap:4px; flex-shrink:0;";
+
+          const editBtn = document.createElement("button");
+          editBtn.type = "button";
+          editBtn.className = "btn-soft btn-xs";
+          editBtn.textContent = "✏️ 수정";
+          editBtn.onclick = () => {
+            editingCalId = ev.id;
+            $("calDateInput").value = ev.event_date;
+            $("calTitleInput").value = ev.title;
+            $("calDescInput").value = ev.description || "";
+            $("calColorInput").value = ev.color || "blue";
+            $("calError").style.display = "none";
+            $("calModal").classList.add("open");
+          };
+          btnWrap.appendChild(editBtn);
+
           const del = document.createElement("button");
           del.type = "button";
           del.className = "btn-danger btn-xs";
@@ -1711,7 +1985,8 @@
               showToast("일정을 삭제했어요.");
             } catch (err) { showToast(err.message); }
           };
-          item.appendChild(del);
+          btnWrap.appendChild(del);
+          item.appendChild(btnWrap);
         }
         listEl.appendChild(item);
       });
@@ -1730,6 +2005,7 @@
   };
 
   $("addCalEventBtn").onclick = () => {
+    editingCalId = null;
     $("calDateInput").value = selectedCalDate;
     $("calTitleInput").value = "";
     $("calDescInput").value = "";
@@ -1740,8 +2016,10 @@
   $("calCancelBtn").onclick = () => $("calModal").classList.remove("open");
   $("calSaveBtn").onclick = async () => {
     try {
-      const res = await apiFetch("api/calendar", {
-        method: "POST",
+      const url = editingCalId ? `api/calendar/${editingCalId}` : "api/calendar";
+      const method = editingCalId ? "PUT" : "POST";
+      const res = await apiFetch(url, {
+        method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           admin_pw: adminPw,
@@ -1755,7 +2033,7 @@
       selectedCalDate = $("calDateInput").value;
       $("calModal").classList.remove("open");
       renderCalendar();
-      showToast("학사 일정이 추가되었어요!");
+      showToast(editingCalId ? "학사 일정이 수정되었어요!" : "학사 일정이 추가되었어요!");
     } catch (e) {
       $("calError").textContent = e.message;
       $("calError").style.display = "block";
@@ -2786,23 +3064,56 @@
   };
 
   // --- 1:1 Direct Messages ---
+  document.querySelectorAll("#dmRoleGroup .cat-pill").forEach((btn) => {
+    btn.onclick = () => {
+      dmSelectedRole = btn.dataset.role;
+      document.querySelectorAll("#dmRoleGroup .cat-pill").forEach((b) => {
+        b.classList.toggle("active", b.dataset.role === dmSelectedRole);
+      });
+    };
+  });
+
+  $("dmTabWrite").onclick = () => {
+    $("dmTabWrite").classList.add("active");
+    $("dmTabMy").classList.remove("active");
+    $("dmWritePane").style.display = "block";
+    $("dmMyPane").style.display = "none";
+  };
+  $("dmTabMy").onclick = () => {
+    $("dmTabMy").classList.add("active");
+    $("dmTabWrite").classList.remove("active");
+    $("dmMyPane").style.display = "block";
+    $("dmWritePane").style.display = "none";
+  };
+
   function openDmSendModal() {
+    dmSelectedRole = "학생";
+    document.querySelectorAll("#dmRoleGroup .cat-pill").forEach((b) => {
+      b.classList.toggle("active", b.dataset.role === "학생");
+    });
+    $("dmTabWrite").click();
     $("dmSenderName").value = "";
     $("dmSenderInfo").value = "";
+    $("dmPasswordInput").value = "";
     $("dmContentInput").value = "";
     $("dmSendError").style.display = "none";
+    $("dmLookupError").style.display = "none";
+    $("dmMyList").innerHTML = "";
     $("dmSendModal").classList.add("open");
     setTimeout(() => $("dmSenderName").focus(), 40);
   }
   $("dmSendCancelBtn").onclick = () => $("dmSendModal").classList.remove("open");
+  $("dmMyCloseBtn").onclick = () => $("dmSendModal").classList.remove("open");
   $("dmSendSubmitBtn").onclick = async () => {
     try {
       await apiFetch("api/messages", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          sender_name: $("dmSenderName").value,
+          sender_role: dmSelectedRole,
+          student_name: $("dmSenderName").value,
           sender_info: $("dmSenderInfo").value,
+          password: $("dmPasswordInput").value,
           content: $("dmContentInput").value,
         }),
       });
@@ -2813,6 +3124,84 @@
       $("dmSendError").textContent = e.message;
       $("dmSendError").style.display = "block";
     }
+  };
+
+  async function refreshMyMessages() {
+    try {
+      const res = await apiFetch("api/messages/my", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          student_name: dmLookupCredentials.name,
+          password: dmLookupCredentials.pw,
+        }),
+      });
+      $("dmLookupError").style.display = "none";
+      const box = $("dmMyList");
+      if (!res.messages.length) {
+        box.innerHTML = `<div class="empty-state">일치하는 메시지가 없습니다.</div>`;
+        return;
+      }
+      box.innerHTML = "";
+      res.messages.forEach((m) => {
+        const card = document.createElement("div");
+        card.className = "dm-card";
+        card.innerHTML = `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+            <div>
+              <span class="aud-badge ${m.sender_role === "학부모" ? "aud-parent" : "aud-student"}">${escapeHtml(m.sender_role)}</span>
+              <strong style="margin-left:4px;">${escapeHtml(m.student_name)}</strong>
+            </div>
+            <span style="font-size:0.75rem; color:var(--text-muted);">${escapeHtml(m.created_at)}</span>
+          </div>
+          <div class="dm-body-text" style="white-space:pre-wrap; font-size:0.9rem; margin-bottom:8px;">${escapeHtml(m.content)}</div>
+          <div class="dm-edit-box" style="display:none; margin-bottom:8px;">
+            <textarea class="dm-edit-textarea" style="width:100%; min-height:70px; margin-bottom:6px;">${escapeHtml(m.content)}</textarea>
+            <div style="display:flex; justify-content:flex-end; gap:6px;">
+              <button type="button" class="btn-soft btn-xs dm-edit-cancel">취소</button>
+              <button type="button" class="btn-primary btn-xs dm-edit-save">저장</button>
+            </div>
+          </div>
+          ${m.reply_text ? `<div class="dm-reply-box"><strong>👨‍🏫 담임 선생님 답장</strong> <span style="font-size:0.74rem; color:var(--text-muted);">(${escapeHtml(m.replied_at)})</span><div style="margin-top:4px; white-space:pre-wrap;">${escapeHtml(m.reply_text)}</div></div>` : `<div style="font-size:0.78rem; color:var(--text-muted);">아직 답장이 등록되지 않았어요.</div>`}
+          <div style="display:flex; justify-content:flex-end; margin-top:8px;">
+            <button type="button" class="btn-soft btn-xs dm-edit-btn">✏️ 내 메시지 수정</button>
+          </div>
+        `;
+        const editBox = card.querySelector(".dm-edit-box");
+        const bodyText = card.querySelector(".dm-body-text");
+        const editBtn = card.querySelector(".dm-edit-btn");
+        editBtn.onclick = () => {
+          editBox.style.display = "block";
+          bodyText.style.display = "none";
+          editBtn.style.display = "none";
+        };
+        card.querySelector(".dm-edit-cancel").onclick = () => {
+          editBox.style.display = "none";
+          bodyText.style.display = "block";
+          editBtn.style.display = "inline-flex";
+        };
+        card.querySelector(".dm-edit-save").onclick = async () => {
+          const next = card.querySelector(".dm-edit-textarea").value;
+          try {
+            await apiFetch(`api/messages/${m.id}`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ password: dmLookupCredentials.pw, content: next }),
+            });
+            showToast("메시지가 수정되었어요.");
+            refreshMyMessages();
+          } catch (err) { showToast(err.message); }
+        };
+        box.appendChild(card);
+      });
+    } catch (e) {
+      $("dmLookupError").textContent = e.message;
+      $("dmLookupError").style.display = "block";
+    }
+  }
+  $("dmLookupBtn").onclick = () => {
+    dmLookupCredentials = { name: $("dmLookupName").value.trim(), pw: $("dmLookupPw").value.trim() };
+    refreshMyMessages();
   };
 
   function renderDmInbox() {
@@ -2829,17 +3218,36 @@
       card.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
           <div>
-            <strong>${escapeHtml(m.sender_name)}</strong>
+            <span class="aud-badge ${m.sender_role === "학부모" ? "aud-parent" : "aud-student"}">${escapeHtml(m.sender_role || "학생")}</span>
+            <strong style="margin-left:4px;">${escapeHtml(m.student_name || m.sender_name)}</strong>
             ${m.sender_info ? `<span style="font-size:0.8rem; color:var(--text-muted); margin-left:6px;">(${escapeHtml(m.sender_info)})</span>` : ""}
           </div>
           <span style="font-size:0.76rem; color:var(--text-muted);">${escapeHtml(m.created_at)}</span>
         </div>
-        <div style="white-space:pre-wrap; font-size:0.9rem; margin-bottom:10px;">${escapeHtml(m.content)}</div>
+        <div style="white-space:pre-wrap; font-size:0.9rem; margin-bottom:8px;">${escapeHtml(m.content)}</div>
+        ${m.reply_text ? `<div class="dm-reply-box" style="margin-bottom:8px;"><strong>💬 내 답장</strong> <span style="font-size:0.74rem; color:var(--text-muted);">(${escapeHtml(m.replied_at)})</span><div style="margin-top:4px; white-space:pre-wrap;">${escapeHtml(m.reply_text)}</div></div>` : ""}
+        <div style="display:flex; gap:6px; margin-bottom:8px;">
+          <input type="text" class="dm-reply-input" placeholder="답장 내용을 입력하세요..." value="${escapeHtml(m.reply_text || "")}" style="flex:1;">
+          <button type="button" class="btn-primary btn-xs dm-reply-save-btn">💬 답장 저장</button>
+        </div>
         <div style="display:flex; justify-content:flex-end;">
-          <button type="button" class="btn-danger btn-xs">✅ 대화 완료 · 삭제</button>
+          <button type="button" class="btn-danger btn-xs dm-del-btn">✅ 대화 완료 · 삭제</button>
         </div>
       `;
-      card.querySelector("button").onclick = async () => {
+      card.querySelector(".dm-reply-save-btn").onclick = async () => {
+        const replyText = card.querySelector(".dm-reply-input").value.trim();
+        try {
+          const res = await apiFetch(`api/messages/${m.id}/reply`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ admin_pw: adminPw, reply_text: replyText }),
+          });
+          state = res.state;
+          renderDmInbox();
+          showToast("답장을 저장했어요!");
+        } catch (err) { showToast(err.message); }
+      };
+      card.querySelector(".dm-del-btn").onclick = async () => {
         try {
           const res = await apiFetch(`api/messages/${m.id}`, {
             method: "DELETE",
@@ -2847,7 +3255,7 @@
             body: JSON.stringify({ admin_pw: adminPw }),
           });
           state = res.state;
-          render();
+          renderHeader();
           renderDmInbox();
           showToast("1:1 메시지를 삭제했어요.");
         } catch (err) { showToast(err.message); }
@@ -2855,6 +3263,264 @@
       list.appendChild(card);
     });
   }
+
+  // --- 1:1 Real-time Chat Rooms ---
+  document.querySelectorAll("#chatRoleGroup .cat-pill").forEach((btn) => {
+    btn.onclick = () => {
+      chatSelectedRole = btn.dataset.role;
+      document.querySelectorAll("#chatRoleGroup .cat-pill").forEach((b) => {
+        b.classList.toggle("active", b.dataset.role === chatSelectedRole);
+      });
+    };
+  });
+
+  function stopChatPolling() {
+    if (chatPollTimer) {
+      clearInterval(chatPollTimer);
+      chatPollTimer = null;
+    }
+  }
+
+  function renderChatMessages(msgs) {
+    const box = $("chatMessagesBox");
+    const wasBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+    box.innerHTML = "";
+    if (!msgs.length) {
+      box.innerHTML = `<div class="hint-text" style="text-align:center; margin:auto;">첫 메시지를 보내 대화를 시작해 보세요!</div>`;
+      return;
+    }
+    const viewingAsAdmin = effectiveAdmin();
+    msgs.forEach((m) => {
+      const isMine = viewingAsAdmin ? (m.sender_type === "admin") : (m.sender_type === "user");
+      const row = document.createElement("div");
+      row.className = `chat-msg ${isMine ? "mine" : "theirs"}`;
+      const attHtml = m.attachment_id
+        ? (String(m.attachment_mime || "").startsWith("image/")
+          ? `<div style="margin-top:6px;"><img src="api/chat/file/${encodeURIComponent(m.attachment_id)}" style="max-width:100%; max-height:180px; border-radius:8px; display:block;" alt="${escapeHtml(m.attachment_name)}"></div><a class="chat-att-link" href="api/chat/file/${encodeURIComponent(m.attachment_id)}" download="${escapeHtml(m.attachment_name)}">📎 ${escapeHtml(m.attachment_name)}</a>`
+          : `<a class="chat-att-link" href="api/chat/file/${encodeURIComponent(m.attachment_id)}" download="${escapeHtml(m.attachment_name)}">📎 ${escapeHtml(m.attachment_name)}</a>`)
+        : "";
+      row.innerHTML = `
+        <div class="chat-meta">${escapeHtml(m.sender_label)} · ${escapeHtml(m.created_at)}</div>
+        <div class="chat-bubble">${m.content ? escapeHtml(m.content) : ""}${attHtml}</div>
+      `;
+      box.appendChild(row);
+    });
+    if (wasBottom) box.scrollTop = box.scrollHeight;
+  }
+
+  async function pollChatMessages() {
+    if (!activeChatRoom) return;
+    try {
+      const headers = {};
+      if (effectiveAdmin()) headers["X-Admin-Pw"] = adminPw;
+      else headers["X-Chat-Pw"] = activeChatPw;
+      const res = await apiFetch(`api/chat/rooms/${activeChatRoom.id}/messages`, { headers });
+      renderChatMessages(res.messages);
+    } catch (_) {}
+  }
+
+  function enterChatRoomUI(room, msgs) {
+    activeChatRoom = room;
+    chatPendingFile = null;
+    $("chatAttachPreview").style.display = "none";
+    $("chatEnterPane").style.display = "none";
+    $("chatRoomPane").style.display = "block";
+    $("chatRoomError").style.display = "none";
+    $("chatRoomSub").textContent = `${room.role} · ${room.student_name}${room.contact_info ? ` (${room.contact_info})` : ""}`;
+    renderChatMessages(msgs);
+    $("chatMessagesBox").scrollTop = $("chatMessagesBox").scrollHeight;
+    stopChatPolling();
+    chatPollTimer = setInterval(pollChatMessages, 3500);
+  }
+
+  function openStudentChatModal() {
+    stopChatPolling();
+    activeChatRoom = null;
+    activeChatPw = "";
+    chatSelectedRole = "학생";
+    document.querySelectorAll("#chatRoleGroup .cat-pill").forEach((b) => {
+      b.classList.toggle("active", b.dataset.role === "학생");
+    });
+    $("chatStudentName").value = "";
+    $("chatContactInfo").value = "";
+    $("chatPwInput").value = "";
+    $("chatEnterError").style.display = "none";
+    $("chatEnterPane").style.display = "block";
+    $("chatRoomPane").style.display = "none";
+    $("chatModal").classList.add("open");
+  }
+
+  $("chatEnterCancelBtn").onclick = () => { stopChatPolling(); $("chatModal").classList.remove("open"); };
+  $("chatCloseBtn").onclick = () => { stopChatPolling(); $("chatModal").classList.remove("open"); };
+
+  $("chatEnterBtn").onclick = async () => {
+    try {
+      const pw = $("chatPwInput").value;
+      const res = await apiFetch("api/chat/enter", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          role: chatSelectedRole,
+          student_name: $("chatStudentName").value,
+          contact_info: $("chatContactInfo").value,
+          password: pw,
+        }),
+      });
+      activeChatPw = pw;
+      enterChatRoomUI(res.room, res.messages);
+    } catch (e) {
+      $("chatEnterError").textContent = e.message;
+      $("chatEnterError").style.display = "block";
+    }
+  };
+
+  $("chatAttachBtn").onclick = () => $("chatFileInput").click();
+  $("chatFileInput").onchange = () => {
+    const f = $("chatFileInput").files[0];
+    if (!f) return;
+    chatPendingFile = f;
+    $("chatAttachPreview").textContent = `📎 첨부 예정: ${f.name} (${formatBytes(f.size)})`;
+    $("chatAttachPreview").style.display = "block";
+  };
+
+  async function uploadChatFile(file) {
+    const totalChunks = Math.max(1, Math.ceil(file.size / CHUNK_SIZE));
+    const initPayload = {
+      room_id: activeChatRoom.id,
+      filename: file.name,
+      mime_type: file.type || "application/octet-stream",
+      total_chunks: totalChunks,
+      size_bytes: file.size,
+      admin_pw: effectiveAdmin() ? adminPw : "",
+      password: effectiveAdmin() ? "" : activeChatPw,
+    };
+    const initRes = await apiFetch("api/chat/upload_init", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(initPayload),
+    });
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let finalMeta = null;
+    for (let i = 0; i < totalChunks; i++) {
+      const slice = bytes.subarray(i * CHUNK_SIZE, Math.min((i + 1) * CHUNK_SIZE, bytes.length));
+      let bin = "";
+      for (let j = 0; j < slice.length; j++) bin += String.fromCharCode(slice[j]);
+      const chunkRes = await apiFetch("api/chat/upload_chunk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          room_id: activeChatRoom.id,
+          file_id: initRes.file_id,
+          chunk_index: i,
+          data: btoa(bin),
+          is_last: i === totalChunks - 1,
+          admin_pw: effectiveAdmin() ? adminPw : "",
+          password: effectiveAdmin() ? "" : activeChatPw,
+        }),
+      });
+      if (chunkRes.done) finalMeta = chunkRes;
+    }
+    return finalMeta;
+  }
+
+  async function sendChatMessage() {
+    if (!activeChatRoom) return;
+    const text = $("chatMsgInput").value.trim();
+    if (!text && !chatPendingFile) return;
+    try {
+      $("chatSendBtn").disabled = true;
+      let att = null;
+      if (chatPendingFile) {
+        att = await uploadChatFile(chatPendingFile);
+      }
+      const res = await apiFetch(`api/chat/rooms/${activeChatRoom.id}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          admin_pw: effectiveAdmin() ? adminPw : "",
+          password: effectiveAdmin() ? "" : activeChatPw,
+          content: text,
+          attachment_id: att ? att.file_id : "",
+          attachment_name: att ? att.filename : "",
+          attachment_mime: att ? att.mime_type : "",
+          attachment_size: att ? att.size_bytes : 0,
+        }),
+      });
+      $("chatMsgInput").value = "";
+      chatPendingFile = null;
+      $("chatFileInput").value = "";
+      $("chatAttachPreview").style.display = "none";
+      $("chatRoomError").style.display = "none";
+      renderChatMessages(res.messages);
+      $("chatMessagesBox").scrollTop = $("chatMessagesBox").scrollHeight;
+    } catch (e) {
+      $("chatRoomError").textContent = e.message;
+      $("chatRoomError").style.display = "block";
+    } finally {
+      $("chatSendBtn").disabled = false;
+    }
+  }
+  $("chatSendBtn").onclick = sendChatMessage;
+  $("chatMsgInput").onkeydown = (e) => { if (e.key === "Enter") sendChatMessage(); };
+
+  function renderChatRoomsList() {
+    const box = $("chatRoomsList");
+    const rooms = state.chat_rooms || [];
+    if (!rooms.length) {
+      box.innerHTML = `<div class="empty-state">진행 중인 1:1 채팅방이 없습니다.</div>`;
+      return;
+    }
+    box.innerHTML = "";
+    rooms.forEach((r) => {
+      const card = document.createElement("div");
+      card.className = "dm-card";
+      card.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">
+          <div>
+            <span class="aud-badge ${r.role === "학부모" ? "aud-parent" : "aud-student"}">${escapeHtml(r.role)}</span>
+            <strong style="margin-left:4px;">${escapeHtml(r.student_name)}</strong>
+            ${r.contact_info ? `<span style="font-size:0.8rem; color:var(--text-muted); margin-left:6px;">(${escapeHtml(r.contact_info)})</span>` : ""}
+          </div>
+          <span style="font-size:0.75rem; color:var(--text-muted);">대화 ${r.msg_count}건 · ${escapeHtml(r.updated_at)}</span>
+        </div>
+        <div style="font-size:0.84rem; color:var(--text-muted); margin-bottom:8px;">${r.last_msg ? escapeHtml(r.last_msg) : "(파일 또는 새 대화방)"}</div>
+        <div style="display:flex; justify-content:flex-end; gap:6px;">
+          <button type="button" class="btn-primary btn-xs chat-open-btn">💬 채팅 열기</button>
+          <button type="button" class="btn-danger btn-xs chat-del-btn">🗑️ 삭제</button>
+        </div>
+      `;
+      card.querySelector(".chat-open-btn").onclick = async () => {
+        try {
+          const res = await apiFetch(`api/chat/rooms/${r.id}/messages`, {
+            headers: { "X-Admin-Pw": adminPw },
+          });
+          $("chatListModal").classList.remove("open");
+          $("chatModal").classList.add("open");
+          enterChatRoomUI(res.room, res.messages);
+        } catch (err) { showToast(err.message); }
+      };
+      card.querySelector(".chat-del-btn").onclick = async () => {
+        try {
+          const res = await apiFetch(`api/chat/rooms/${r.id}`, {
+            method: "DELETE",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ admin_pw: adminPw }),
+          });
+          state = res.state;
+          renderHeader();
+          renderChatRoomsList();
+          showToast("채팅방을 삭제했어요.");
+        } catch (err) { showToast(err.message); }
+      };
+      box.appendChild(card);
+    });
+  }
+  $("openChatListBtn").onclick = () => {
+    renderChatRoomsList();
+    $("chatListModal").classList.add("open");
+  };
+  $("chatListCloseBtn").onclick = () => $("chatListModal").classList.remove("open");
   $("openDmInboxBtn").onclick = () => {
     renderDmInbox();
     $("dmInboxModal").classList.add("open");

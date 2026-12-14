@@ -267,10 +267,37 @@ def init_db():
             );
             CREATE TABLE IF NOT EXISTS direct_messages (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                sender_role TEXT NOT NULL DEFAULT '학생',
+                student_name TEXT NOT NULL DEFAULT '',
                 sender_name TEXT NOT NULL,
                 sender_info TEXT NOT NULL DEFAULT '',
+                pw_hash TEXT NOT NULL DEFAULT '',
                 content TEXT NOT NULL,
+                reply_text TEXT NOT NULL DEFAULT '',
+                replied_at TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS chat_rooms (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                role TEXT NOT NULL DEFAULT '학생',
+                student_name TEXT NOT NULL,
+                contact_info TEXT NOT NULL DEFAULT '',
+                pw_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS chat_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                room_id INTEGER NOT NULL,
+                sender_type TEXT NOT NULL,
+                sender_label TEXT NOT NULL,
+                content TEXT NOT NULL DEFAULT '',
+                attachment_id TEXT NOT NULL DEFAULT '',
+                attachment_name TEXT NOT NULL DEFAULT '',
+                attachment_mime TEXT NOT NULL DEFAULT '',
+                attachment_size INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (room_id) REFERENCES chat_rooms(id) ON DELETE CASCADE
             );
             """
         )
@@ -287,6 +314,18 @@ def init_db():
         cmt_cols = {r["name"] for r in conn.execute("PRAGMA table_info(comments)").fetchall()}
         if "is_secret" not in cmt_cols:
             conn.execute("ALTER TABLE comments ADD COLUMN is_secret INTEGER NOT NULL DEFAULT 0")
+
+        dm_cols = {r["name"] for r in conn.execute("PRAGMA table_info(direct_messages)").fetchall()}
+        if "sender_role" not in dm_cols:
+            conn.execute("ALTER TABLE direct_messages ADD COLUMN sender_role TEXT NOT NULL DEFAULT '학생'")
+        if "student_name" not in dm_cols:
+            conn.execute("ALTER TABLE direct_messages ADD COLUMN student_name TEXT NOT NULL DEFAULT ''")
+        if "pw_hash" not in dm_cols:
+            conn.execute("ALTER TABLE direct_messages ADD COLUMN pw_hash TEXT NOT NULL DEFAULT ''")
+        if "reply_text" not in dm_cols:
+            conn.execute("ALTER TABLE direct_messages ADD COLUMN reply_text TEXT NOT NULL DEFAULT ''")
+        if "replied_at" not in dm_cols:
+            conn.execute("ALTER TABLE direct_messages ADD COLUMN replied_at TEXT NOT NULL DEFAULT ''")
 
         # Ensure new default settings exist
         extra_defaults = {
@@ -474,19 +513,46 @@ def build_state(admin_pw=None):
         ]
 
         direct_messages = []
+        chat_rooms = []
         if is_admin:
             dm_rows = conn.execute(
-                "SELECT id, sender_name, sender_info, content, created_at FROM direct_messages ORDER BY id DESC"
+                "SELECT id, sender_role, student_name, sender_name, sender_info, content, reply_text, replied_at, created_at FROM direct_messages ORDER BY id DESC"
             ).fetchall()
             direct_messages = [
                 {
                     "id": m["id"],
+                    "sender_role": m["sender_role"] or "학생",
+                    "student_name": m["student_name"] or m["sender_name"],
                     "sender_name": m["sender_name"],
                     "sender_info": m["sender_info"],
                     "content": m["content"],
+                    "reply_text": m["reply_text"] or "",
+                    "replied_at": m["replied_at"] or "",
                     "created_at": m["created_at"],
                 }
                 for m in dm_rows
+            ]
+            cr_rows = conn.execute(
+                """
+                SELECT r.id, r.role, r.student_name, r.contact_info, r.created_at, r.updated_at,
+                       (SELECT COUNT(*) FROM chat_messages cm WHERE cm.room_id = r.id) AS msg_count,
+                       (SELECT cm.content FROM chat_messages cm WHERE cm.room_id = r.id ORDER BY cm.id DESC LIMIT 1) AS last_msg
+                FROM chat_rooms r
+                ORDER BY r.updated_at DESC, r.id DESC
+                """
+            ).fetchall()
+            chat_rooms = [
+                {
+                    "id": r["id"],
+                    "role": r["role"],
+                    "student_name": r["student_name"],
+                    "contact_info": r["contact_info"],
+                    "created_at": r["created_at"],
+                    "updated_at": r["updated_at"],
+                    "msg_count": r["msg_count"],
+                    "last_msg": r["last_msg"] or "",
+                }
+                for r in cr_rows
             ]
 
         return {
@@ -494,6 +560,7 @@ def build_state(admin_pw=None):
             "posts": posts,
             "calendar_events": calendar_events,
             "direct_messages": direct_messages,
+            "chat_rooms": chat_rooms,
             "weather_provinces": {p: list(cities.keys()) for p, cities in WEATHER_PROVINCES.items()},
         }
     finally:
@@ -1076,6 +1143,42 @@ def add_calendar_event():
     return jsonify({"ok": True, "state": build_state(admin_pw=admin_pw)})
 
 
+@app.put("/api/calendar/<int:event_id>")
+def update_calendar_event(event_id):
+    init_db()
+    data = request.get_json(silent=True) or {}
+    admin_pw = str(data.get("admin_pw", "")).strip()
+    conn = get_db()
+    try:
+        if not check_admin(conn, admin_pw):
+            return jsonify({"ok": False, "error": "관리자 비밀번호가 맞지 않습니다."}), 403
+
+        row = conn.execute("SELECT id FROM calendar_events WHERE id = ?", (event_id,)).fetchone()
+        if not row:
+            return jsonify({"ok": False, "error": "일정을 찾을 수 없습니다."}), 404
+
+        event_date = str(data.get("event_date", "")).strip()
+        title = str(data.get("title", "")).strip()
+        description = str(data.get("description", "")).strip()
+        color = str(data.get("color", "blue")).strip()
+        if color not in ("blue", "red", "green", "amber", "purple"):
+            color = "blue"
+        if not event_date or len(event_date) != 10:
+            return jsonify({"ok": False, "error": "날짜를 선택해 주세요."}), 400
+        if not title:
+            return jsonify({"ok": False, "error": "일정 제목을 입력해 주세요."}), 400
+
+        conn.execute(
+            "UPDATE calendar_events SET event_date = ?, title = ?, description = ?, color = ? WHERE id = ?",
+            (event_date, title[:80], description[:300], color, event_id),
+        )
+        bump_revision(conn)
+        conn.commit()
+    finally:
+        conn.close()
+    return jsonify({"ok": True, "state": build_state(admin_pw=admin_pw)})
+
+
 @app.delete("/api/calendar/<int:event_id>")
 def delete_calendar_event(event_id):
     init_db()
@@ -1098,24 +1201,116 @@ def delete_calendar_event(event_id):
 def send_direct_message():
     init_db()
     data = request.get_json(silent=True) or {}
-    sender_name = str(data.get("sender_name", "")).strip()
+    sender_role = str(data.get("sender_role", "학생")).strip()
+    if sender_role not in ("학생", "학부모"):
+        sender_role = "학생"
+    student_name = str(data.get("student_name", "") or data.get("sender_name", "")).strip()
     sender_info = str(data.get("sender_info", "")).strip()
+    pw = str(data.get("password", "")).strip()
     content = str(data.get("content", "")).strip()
-    if not sender_name:
-        return jsonify({"ok": False, "error": "보내는 사람 이름을 입력해 주세요."}), 400
+    if not student_name:
+        return jsonify({"ok": False, "error": "학생 이름을 입력해 주세요."}), 400
+    if not pw:
+        return jsonify({"ok": False, "error": "확인·수정용 비밀번호를 입력해 주세요."}), 400
     if not content:
         return jsonify({"ok": False, "error": "메시지 내용을 입력해 주세요."}), 400
 
     conn = get_db()
     try:
         conn.execute(
-            "INSERT INTO direct_messages (sender_name, sender_info, content, created_at) VALUES (?, ?, ?, ?)",
-            (sender_name[:30], sender_info[:60], content[:1000], now_kst()),
+            """
+            INSERT INTO direct_messages (sender_role, student_name, sender_name, sender_info, pw_hash, content, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (sender_role, student_name[:30], student_name[:30], sender_info[:60], hash_pw(pw), content[:1000], now_kst()),
         )
         conn.commit()
     finally:
         conn.close()
     return jsonify({"ok": True})
+
+
+@app.post("/api/messages/my")
+def get_my_direct_messages():
+    init_db()
+    data = request.get_json(silent=True) or {}
+    student_name = str(data.get("student_name", "")).strip()
+    pw = str(data.get("password", "")).strip()
+    if not student_name or not pw:
+        return jsonify({"ok": False, "error": "학생 이름과 비밀번호를 입력해 주세요."}), 400
+
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            "SELECT id, sender_role, student_name, sender_info, pw_hash, content, reply_text, replied_at, created_at FROM direct_messages WHERE student_name = ? OR sender_name = ? ORDER BY id DESC",
+            (student_name, student_name),
+        ).fetchall()
+        matched = []
+        for r in rows:
+            if r["pw_hash"] and verify_pw(pw, r["pw_hash"]):
+                matched.append(
+                    {
+                        "id": r["id"],
+                        "sender_role": r["sender_role"] or "학생",
+                        "student_name": r["student_name"] or student_name,
+                        "sender_info": r["sender_info"] or "",
+                        "content": r["content"],
+                        "reply_text": r["reply_text"] or "",
+                        "replied_at": r["replied_at"] or "",
+                        "created_at": r["created_at"],
+                    }
+                )
+        return jsonify({"ok": True, "messages": matched})
+    finally:
+        conn.close()
+
+
+@app.put("/api/messages/<int:msg_id>")
+def update_direct_message(msg_id):
+    init_db()
+    data = request.get_json(silent=True) or {}
+    pw = str(data.get("password", "")).strip()
+    content = str(data.get("content", "")).strip()
+    if not content:
+        return jsonify({"ok": False, "error": "수정할 내용을 입력해 주세요."}), 400
+
+    conn = get_db()
+    try:
+        row = conn.execute("SELECT pw_hash FROM direct_messages WHERE id = ?", (msg_id,)).fetchone()
+        if not row:
+            return jsonify({"ok": False, "error": "메시지를 찾을 수 없습니다."}), 404
+        if not row["pw_hash"] or not verify_pw(pw, row["pw_hash"]):
+            return jsonify({"ok": False, "error": "비밀번호가 맞지 않습니다."}), 403
+        conn.execute("UPDATE direct_messages SET content = ? WHERE id = ?", (content[:1000], msg_id))
+        conn.commit()
+    finally:
+        conn.close()
+    return jsonify({"ok": True})
+
+
+@app.post("/api/messages/<int:msg_id>/reply")
+def reply_direct_message(msg_id):
+    init_db()
+    data = request.get_json(silent=True) or {}
+    admin_pw = str(data.get("admin_pw", "")).strip()
+    reply_text = str(data.get("reply_text", "")).strip()
+    if not reply_text:
+        return jsonify({"ok": False, "error": "답장 내용을 입력해 주세요."}), 400
+    conn = get_db()
+    try:
+        if not check_admin(conn, admin_pw):
+            return jsonify({"ok": False, "error": "관리자 비밀번호가 맞지 않습니다."}), 403
+        row = conn.execute("SELECT id FROM direct_messages WHERE id = ?", (msg_id,)).fetchone()
+        if not row:
+            return jsonify({"ok": False, "error": "메시지를 찾을 수 없습니다."}), 404
+        conn.execute(
+            "UPDATE direct_messages SET reply_text = ?, replied_at = ? WHERE id = ?",
+            (reply_text[:1000], now_kst(), msg_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return jsonify({"ok": True, "state": build_state(admin_pw=admin_pw)})
 
 
 @app.delete("/api/messages/<int:msg_id>")
@@ -1128,6 +1323,308 @@ def delete_direct_message(msg_id):
         if not check_admin(conn, admin_pw):
             return jsonify({"ok": False, "error": "관리자 비밀번호가 맞지 않습니다."}), 403
         conn.execute("DELETE FROM direct_messages WHERE id = ?", (msg_id,))
+        conn.commit()
+    finally:
+        conn.close()
+    return jsonify({"ok": True, "state": build_state(admin_pw=admin_pw)})
+
+
+# --- 1:1 Chat Rooms (실시간 채팅 + 파일 전송) ---
+def _authorize_chat(conn, room_id, password, admin_pw):
+    if admin_pw and check_admin(conn, admin_pw):
+        return True, True
+    row = conn.execute("SELECT pw_hash FROM chat_rooms WHERE id = ?", (room_id,)).fetchone()
+    if not row:
+        return False, False
+    if password and verify_pw(password, row["pw_hash"]):
+        return True, False
+    return False, False
+
+
+def _get_room_payload(conn, room_id):
+    r = conn.execute("SELECT id, role, student_name, contact_info, created_at, updated_at FROM chat_rooms WHERE id = ?", (room_id,)).fetchone()
+    if not r:
+        return None, []
+    msgs = conn.execute(
+        "SELECT id, sender_type, sender_label, content, attachment_id, attachment_name, attachment_mime, attachment_size, created_at FROM chat_messages WHERE room_id = ? ORDER BY id ASC",
+        (room_id,),
+    ).fetchall()
+    return (
+        {
+            "id": r["id"],
+            "role": r["role"],
+            "student_name": r["student_name"],
+            "contact_info": r["contact_info"],
+            "created_at": r["created_at"],
+            "updated_at": r["updated_at"],
+        },
+        [
+            {
+                "id": m["id"],
+                "sender_type": m["sender_type"],
+                "sender_label": m["sender_label"],
+                "content": m["content"],
+                "attachment_id": m["attachment_id"],
+                "attachment_name": m["attachment_name"],
+                "attachment_mime": m["attachment_mime"],
+                "attachment_size": m["attachment_size"],
+                "created_at": m["created_at"],
+            }
+            for m in msgs
+        ],
+    )
+
+
+@app.post("/api/chat/enter")
+def enter_chat_room():
+    init_db()
+    data = request.get_json(silent=True) or {}
+    role = str(data.get("role", "학생")).strip()
+    if role not in ("학생", "학부모"):
+        role = "학생"
+    student_name = str(data.get("student_name", "")).strip()
+    contact_info = str(data.get("contact_info", "")).strip()
+    pw = str(data.get("password", "")).strip()
+    if not student_name:
+        return jsonify({"ok": False, "error": "학생 이름을 입력해 주세요."}), 400
+    if not pw:
+        return jsonify({"ok": False, "error": "비밀번호를 입력해 주세요."}), 400
+
+    conn = get_db()
+    try:
+        existing = conn.execute(
+            "SELECT id, pw_hash FROM chat_rooms WHERE role = ? AND student_name = ? ORDER BY id DESC LIMIT 1",
+            (role, student_name[:30]),
+        ).fetchone()
+        if existing:
+            if not verify_pw(pw, existing["pw_hash"]):
+                return jsonify({"ok": False, "error": "이미 같은 이름의 채팅방이 있습니다. 비밀번호가 맞지 않아요."}), 403
+            room_id = existing["id"]
+        else:
+            ts = now_kst()
+            cur = conn.execute(
+                "INSERT INTO chat_rooms (role, student_name, contact_info, pw_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (role, student_name[:30], contact_info[:60], hash_pw(pw), ts, ts),
+            )
+            room_id = cur.lastrowid
+            conn.commit()
+        room, msgs = _get_room_payload(conn, room_id)
+        return jsonify({"ok": True, "room": room, "messages": msgs})
+    finally:
+        conn.close()
+
+
+@app.get("/api/chat/rooms/<int:room_id>/messages")
+def get_chat_messages(room_id):
+    init_db()
+    admin_pw = request.headers.get("X-Admin-Pw", "")
+    chat_pw = request.headers.get("X-Chat-Pw", "")
+    conn = get_db()
+    try:
+        ok, _ = _authorize_chat(conn, room_id, chat_pw, admin_pw)
+        if not ok:
+            return jsonify({"ok": False, "error": "채팅방 접근 권한이 없습니다."}), 403
+        room, msgs = _get_room_payload(conn, room_id)
+        if not room:
+            return jsonify({"ok": False, "error": "채팅방을 찾을 수 없습니다."}), 404
+        return jsonify({"ok": True, "room": room, "messages": msgs})
+    finally:
+        conn.close()
+
+
+@app.post("/api/chat/rooms/<int:room_id>/messages")
+def post_chat_message(room_id):
+    init_db()
+    data = request.get_json(silent=True) or {}
+    admin_pw = str(data.get("admin_pw", "")).strip()
+    chat_pw = str(data.get("password", "")).strip()
+    content = str(data.get("content", "")).strip()
+    att_id = str(data.get("attachment_id", "")).strip()
+    att_name = str(data.get("attachment_name", "")).strip()
+    att_mime = str(data.get("attachment_mime", "")).strip()
+    att_size = int(data.get("attachment_size", 0) or 0)
+    if not content and not att_id:
+        return jsonify({"ok": False, "error": "메시지나 파일을 입력해 주세요."}), 400
+
+    conn = get_db()
+    try:
+        ok, is_adm = _authorize_chat(conn, room_id, chat_pw, admin_pw)
+        if not ok:
+            return jsonify({"ok": False, "error": "채팅방 접근 권한이 없습니다."}), 403
+        room, _ = _get_room_payload(conn, room_id)
+        if not room:
+            return jsonify({"ok": False, "error": "채팅방을 찾을 수 없습니다."}), 404
+
+        if is_adm:
+            t_row = conn.execute("SELECT value FROM settings WHERE key = 'teacher_name'").fetchone()
+            sender_type = "admin"
+            sender_label = (t_row["value"] if t_row else "") or "담임 선생님"
+        else:
+            sender_type = "user"
+            sender_label = f"{room['student_name']} ({room['role']})"
+
+        ts = now_kst()
+        conn.execute(
+            """
+            INSERT INTO chat_messages (room_id, sender_type, sender_label, content, attachment_id, attachment_name, attachment_mime, attachment_size, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (room_id, sender_type, sender_label, content[:1500], att_id, att_name[:120], att_mime[:100], att_size, ts),
+        )
+        conn.execute("UPDATE chat_rooms SET updated_at = ? WHERE id = ?", (ts, room_id))
+        conn.commit()
+        room, msgs = _get_room_payload(conn, room_id)
+        return jsonify({"ok": True, "room": room, "messages": msgs})
+    finally:
+        conn.close()
+
+
+@app.post("/api/chat/upload_init")
+def chat_upload_init():
+    init_db()
+    data = request.get_json(silent=True) or {}
+    room_id = int(data.get("room_id", 0) or 0)
+    admin_pw = str(data.get("admin_pw", "")).strip()
+    chat_pw = str(data.get("password", "")).strip()
+    conn = get_db()
+    try:
+        ok, _ = _authorize_chat(conn, room_id, chat_pw, admin_pw)
+        if not ok:
+            return jsonify({"ok": False, "error": "파일 업로드 권한이 없습니다."}), 403
+        filename = str(data.get("filename", "file")).strip() or "file"
+        mime_type = str(data.get("mime_type", "application/octet-stream")).strip()
+        total_chunks = int(data.get("total_chunks", 1))
+        size_bytes = int(data.get("size_bytes", 0))
+        if size_bytes > 15 * 1024 * 1024:
+            return jsonify({"ok": False, "error": "파일 크기는 15MB 이하만 업로드할 수 있습니다."}), 400
+        file_id = "chat_" + secrets.token_hex(12)
+        conn.execute(
+            "INSERT INTO upload_sessions (id, filename, mime_type, total_chunks, size_bytes, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (file_id, filename, mime_type, total_chunks, size_bytes, now_kst()),
+        )
+        conn.commit()
+        return jsonify({"ok": True, "file_id": file_id})
+    finally:
+        conn.close()
+
+
+@app.post("/api/chat/upload_chunk")
+def chat_upload_chunk():
+    init_db()
+    data = request.get_json(silent=True) or {}
+    room_id = int(data.get("room_id", 0) or 0)
+    admin_pw = str(data.get("admin_pw", "")).strip()
+    chat_pw = str(data.get("password", "")).strip()
+    file_id = str(data.get("file_id", "")).strip()
+    chunk_index = int(data.get("chunk_index", 0))
+    b64_data = str(data.get("data", ""))
+    is_last = bool(data.get("is_last"))
+
+    conn = get_db()
+    try:
+        ok, _ = _authorize_chat(conn, room_id, chat_pw, admin_pw)
+        if not ok:
+            return jsonify({"ok": False, "error": "파일 업로드 권한이 없습니다."}), 403
+        sess = conn.execute("SELECT * FROM upload_sessions WHERE id = ?", (file_id,)).fetchone()
+        if not sess:
+            return jsonify({"ok": False, "error": "업로드 세션을 찾을 수 없습니다."}), 404
+        raw = base64.b64decode(b64_data)
+        upload_dir = get_upload_dir()
+        part_path = os.path.join(upload_dir, f"{file_id}.part.{chunk_index}")
+        with open(part_path, "wb") as f:
+            f.write(raw)
+        if is_last:
+            final_path = os.path.join(upload_dir, file_id)
+            with open(final_path, "wb") as out:
+                for i in range(sess["total_chunks"]):
+                    p = os.path.join(upload_dir, f"{file_id}.part.{i}")
+                    if os.path.exists(p):
+                        with open(p, "rb") as pf:
+                            out.write(pf.read())
+                        try:
+                            os.remove(p)
+                        except OSError:
+                            pass
+            conn.execute("DELETE FROM upload_sessions WHERE id = ?", (file_id,))
+            conn.commit()
+            return jsonify({
+                "ok": True,
+                "done": True,
+                "file_id": file_id,
+                "filename": sess["filename"],
+                "mime_type": sess["mime_type"],
+                "size_bytes": sess["size_bytes"],
+            })
+        return jsonify({"ok": True, "done": False})
+    finally:
+        conn.close()
+
+
+@app.get("/api/chat/file/<file_id>")
+def get_chat_file(file_id):
+    init_db()
+    conn = get_db()
+    try:
+        msg = conn.execute(
+            "SELECT attachment_name, attachment_mime, attachment_size FROM chat_messages WHERE attachment_id = ?",
+            (file_id,),
+        ).fetchone()
+        if not msg:
+            return jsonify({"ok": False, "error": "파일을 찾을 수 없습니다."}), 404
+        path = os.path.join(get_upload_dir(), file_id)
+        if not os.path.exists(path):
+            return jsonify({"ok": False, "error": "파일 데이터가 없습니다."}), 404
+
+        chunk_param = request.args.get("chunk")
+        if chunk_param is not None:
+            idx = int(chunk_param)
+            with open(path, "rb") as f:
+                f.seek(idx * CHUNK_SIZE)
+                chunk_bytes = f.read(CHUNK_SIZE)
+            total_chunks = max(1, math.ceil((msg["attachment_size"] or 1) / CHUNK_SIZE))
+            return jsonify({
+                "ok": True,
+                "filename": msg["attachment_name"],
+                "mime_type": msg["attachment_mime"],
+                "size_bytes": msg["attachment_size"],
+                "chunk_index": idx,
+                "total_chunks": total_chunks,
+                "data": base64.b64encode(chunk_bytes).decode("ascii"),
+            })
+
+        with open(path, "rb") as f:
+            raw = f.read()
+        return Response(
+            raw,
+            mimetype=msg["attachment_mime"] or "application/octet-stream",
+            headers={"Content-Disposition": f'inline; filename="{msg["attachment_name"]}"'},
+        )
+    finally:
+        conn.close()
+
+
+@app.delete("/api/chat/rooms/<int:room_id>")
+def delete_chat_room(room_id):
+    init_db()
+    data = request.get_json(silent=True) or {}
+    admin_pw = str(data.get("admin_pw", "")).strip()
+    conn = get_db()
+    try:
+        if not check_admin(conn, admin_pw):
+            return jsonify({"ok": False, "error": "관리자 비밀번호가 맞지 않습니다."}), 403
+        files = conn.execute(
+            "SELECT attachment_id FROM chat_messages WHERE room_id = ? AND attachment_id != ''",
+            (room_id,),
+        ).fetchall()
+        upload_dir = get_upload_dir()
+        for f in files:
+            p = os.path.join(upload_dir, f["attachment_id"])
+            if os.path.exists(p):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+        conn.execute("DELETE FROM chat_rooms WHERE id = ?", (room_id,))
         conn.commit()
     finally:
         conn.close()
