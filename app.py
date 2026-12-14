@@ -1,9 +1,13 @@
 import base64
 import hashlib
+import json
 import math
 import os
 import secrets
 import sqlite3
+import time
+import urllib.parse
+import urllib.request
 from datetime import datetime, timezone, timedelta
 
 from flask import Flask, jsonify, request, Response
@@ -12,6 +16,29 @@ app = Flask(__name__)
 
 KST = timezone(timedelta(hours=9))
 CHUNK_SIZE = 100 * 1024  # 100 KB raw bytes per chunk (safe under 192 KB limit)
+
+WEATHER_REGIONS = {
+    "서울": (37.5665, 126.9780),
+    "인천": (37.4563, 126.7052),
+    "수원·경기": (37.2636, 127.0286),
+    "부산": (35.1796, 129.0756),
+    "대구": (35.8714, 128.6014),
+    "대전": (36.3504, 127.3845),
+    "광주": (35.1595, 126.8526),
+    "울산": (35.5384, 129.3114),
+    "세종": (36.4801, 127.2890),
+    "춘천·강원": (37.8813, 127.7298),
+    "청주·충북": (36.6424, 127.4890),
+    "홍성·충남": (36.6013, 126.6608),
+    "전주·전북": (35.8242, 127.1480),
+    "목포·전남": (34.8118, 126.3922),
+    "안동·경북": (36.5684, 128.7294),
+    "창원·경남": (35.2280, 128.6811),
+    "제주": (33.4996, 126.5312),
+}
+
+_weather_cache = {}
+_meal_cache = {}
 
 
 def get_data_dir():
@@ -66,9 +93,11 @@ def init_db():
             );
             CREATE TABLE IF NOT EXISTS posts (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                category TEXT NOT NULL DEFAULT '',
                 title TEXT NOT NULL,
                 content TEXT NOT NULL,
                 is_pinned INTEGER NOT NULL DEFAULT 0,
+                is_completed INTEGER NOT NULL DEFAULT 0,
                 links_json TEXT NOT NULL DEFAULT '[]',
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
@@ -89,6 +118,7 @@ def init_db():
                 author TEXT NOT NULL,
                 pw_hash TEXT NOT NULL,
                 content TEXT NOT NULL,
+                is_secret INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL,
                 FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE
             );
@@ -100,8 +130,45 @@ def init_db():
                 size_bytes INTEGER NOT NULL,
                 created_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS calendar_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                event_date TEXT NOT NULL,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                color TEXT NOT NULL DEFAULT 'blue',
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS direct_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                sender_name TEXT NOT NULL,
+                sender_info TEXT NOT NULL DEFAULT '',
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
             """
         )
+
+        # Safe column migrations for existing databases
+        post_cols = {r["name"] for r in conn.execute("PRAGMA table_info(posts)").fetchall()}
+        if "category" not in post_cols:
+            conn.execute("ALTER TABLE posts ADD COLUMN category TEXT NOT NULL DEFAULT ''")
+        if "is_completed" not in post_cols:
+            conn.execute("ALTER TABLE posts ADD COLUMN is_completed INTEGER NOT NULL DEFAULT 0")
+
+        cmt_cols = {r["name"] for r in conn.execute("PRAGMA table_info(comments)").fetchall()}
+        if "is_secret" not in cmt_cols:
+            conn.execute("ALTER TABLE comments ADD COLUMN is_secret INTEGER NOT NULL DEFAULT 0")
+
+        # Ensure new default settings exist
+        extra_defaults = {
+            "weather_region": "서울",
+            "neis_office_code": "",
+            "neis_school_code": "",
+            "neis_school_name": "",
+            "neis_school_addr": "",
+        }
+        for k, v in extra_defaults.items():
+            conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (k, v))
 
         cur = conn.execute("SELECT value FROM settings WHERE key = 'initialized'")
         if cur.fetchone() is None:
@@ -116,13 +183,12 @@ def init_db():
                 "admin_pw_is_default": "1",
                 "last_updated": ts,
                 "revision": "1",
+                "weather_region": "서울",
             }
             for k, v in defaults.items():
                 conn.execute(
-                    "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (k, v)
+                    "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (k, v)
                 )
-
-            import json
 
             sample_links_1 = json.dumps(
                 [
@@ -133,12 +199,12 @@ def init_db():
             )
             conn.execute(
                 """
-                INSERT INTO posts (title, content, is_pinned, links_json, created_at, updated_at, is_edited)
-                VALUES (?, ?, 1, ?, ?, ?, 0)
+                INSERT INTO posts (category, title, content, is_pinned, is_completed, links_json, created_at, updated_at, is_edited)
+                VALUES ('중요', ?, ?, 1, 0, ?, ?, ?, 0)
                 """,
                 (
                     "온라인 담임 게시판 오픈 안내 (연습용)",
-                    "안녕하세요, 우리 반 온라인 알림장입니다!\n중요한 공지사항은 상단에 고정되며, 안내문에 첨부된 사진·PDF·엑셀·한글 파일을 바로 내려받을 수 있어요.\n궁금한 점이 있으면 아래에 이름과 비밀번호를 입력해 댓글로 남겨주세요.",
+                    "안녕하세요, 우리 반 온라인 알림장입니다!\n중요한 공지사항은 상단에 고정되며, 안내문에 첨부된 사진·PDF·엑셀·한글 파일을 바로 내려받을 수 있어요.\n궁금한 점이 있으면 아래에 이름과 비밀번호를 입력해 댓글로 남겨주세요.\n\n[[버튼:EBS 온라인클래스 바로가기|https://oc.ebssw.kr]]",
                     sample_links_1,
                     ts,
                     ts,
@@ -146,8 +212,8 @@ def init_db():
             )
             conn.execute(
                 """
-                INSERT INTO posts (title, content, is_pinned, links_json, created_at, updated_at, is_edited)
-                VALUES (?, ?, 0, '[]', ?, ?, 0)
+                INSERT INTO posts (category, title, content, is_pinned, is_completed, links_json, created_at, updated_at, is_edited)
+                VALUES ('안내', ?, ?, 0, 0, '[]', ?, ?, 0)
                 """,
                 (
                     "이번 주 준비물 및 주간 안내",
@@ -155,6 +221,11 @@ def init_db():
                     ts,
                     ts,
                 ),
+            )
+            today_str = datetime.now(KST).strftime("%Y-%m-%d")
+            conn.execute(
+                "INSERT INTO calendar_events (event_date, title, description, color, created_at) VALUES (?, ?, ?, ?, ?)",
+                (today_str, "온라인 알림장 시작!", "학사 일정을 달력에서 확인하세요.", "blue", ts),
             )
             conn.commit()
     finally:
@@ -175,12 +246,11 @@ def bump_revision(conn):
     return ts, rev
 
 
-def build_state():
-    import json
-
+def build_state(admin_pw=None):
     init_db()
     conn = get_db()
     try:
+        is_admin = check_admin(conn, admin_pw) if admin_pw else False
         rows = conn.execute("SELECT key, value FROM settings").fetchall()
         s = {r["key"]: r["value"] for r in rows}
         public_settings = {
@@ -191,16 +261,21 @@ def build_state():
             "last_updated": s.get("last_updated", ""),
             "revision": int(s.get("revision", "1")),
             "admin_pw_is_default": s.get("admin_pw_is_default", "1") == "1",
+            "weather_region": s.get("weather_region", "서울"),
+            "neis_office_code": s.get("neis_office_code", ""),
+            "neis_school_code": s.get("neis_school_code", ""),
+            "neis_school_name": s.get("neis_school_name", ""),
+            "neis_school_addr": s.get("neis_school_addr", ""),
         }
 
         post_rows = conn.execute(
-            "SELECT * FROM posts ORDER BY is_pinned DESC, id DESC"
+            "SELECT * FROM posts ORDER BY is_pinned DESC, is_completed ASC, id DESC"
         ).fetchall()
         att_rows = conn.execute(
             "SELECT id, post_id, filename, mime_type, size_bytes, created_at FROM attachments ORDER BY created_at ASC"
         ).fetchall()
         cmt_rows = conn.execute(
-            "SELECT id, post_id, author, content, created_at FROM comments ORDER BY id ASC"
+            "SELECT id, post_id, author, content, is_secret, created_at FROM comments ORDER BY id ASC"
         ).fetchall()
 
         att_by_post = {}
@@ -217,11 +292,13 @@ def build_state():
 
         cmt_by_post = {}
         for c in cmt_rows:
+            is_sec = bool(c["is_secret"])
             cmt_by_post.setdefault(c["post_id"], []).append(
                 {
                     "id": c["id"],
                     "author": c["author"],
-                    "content": c["content"],
+                    "content": c["content"] if (not is_sec or is_admin) else "",
+                    "is_secret": is_sec,
                     "created_at": c["created_at"],
                 }
             )
@@ -235,9 +312,11 @@ def build_state():
             posts.append(
                 {
                     "id": p["id"],
+                    "category": p["category"] or "",
                     "title": p["title"],
                     "content": p["content"],
                     "is_pinned": bool(p["is_pinned"]),
+                    "is_completed": bool(p["is_completed"]),
                     "links": links,
                     "created_at": p["created_at"],
                     "updated_at": p["updated_at"],
@@ -247,7 +326,44 @@ def build_state():
                 }
             )
 
-        return {"settings": public_settings, "posts": posts}
+        cal_rows = conn.execute(
+            "SELECT id, event_date, title, description, color, created_at FROM calendar_events ORDER BY event_date ASC, id ASC"
+        ).fetchall()
+        calendar_events = [
+            {
+                "id": e["id"],
+                "event_date": e["event_date"],
+                "title": e["title"],
+                "description": e["description"],
+                "color": e["color"],
+                "created_at": e["created_at"],
+            }
+            for e in cal_rows
+        ]
+
+        direct_messages = []
+        if is_admin:
+            dm_rows = conn.execute(
+                "SELECT id, sender_name, sender_info, content, created_at FROM direct_messages ORDER BY id DESC"
+            ).fetchall()
+            direct_messages = [
+                {
+                    "id": m["id"],
+                    "sender_name": m["sender_name"],
+                    "sender_info": m["sender_info"],
+                    "content": m["content"],
+                    "created_at": m["created_at"],
+                }
+                for m in dm_rows
+            ]
+
+        return {
+            "settings": public_settings,
+            "posts": posts,
+            "calendar_events": calendar_events,
+            "direct_messages": direct_messages,
+            "weather_regions": list(WEATHER_REGIONS.keys()),
+        }
     finally:
         conn.close()
 
@@ -265,12 +381,14 @@ def check_admin(conn, password):
 
 @app.get("/api/load")
 def load():
-    return jsonify(build_state())
+    admin_pw = request.headers.get("X-Admin-Pw", "")
+    return jsonify(build_state(admin_pw=admin_pw))
 
 
 @app.get("/api/data")
 def get_data():
-    return jsonify(build_state())
+    admin_pw = request.headers.get("X-Admin-Pw", "")
+    return jsonify(build_state(admin_pw=admin_pw))
 
 
 @app.post("/api/admin/verify")
@@ -281,21 +399,34 @@ def admin_verify():
     conn = get_db()
     try:
         ok = check_admin(conn, pw)
-        return jsonify({"ok": ok})
     finally:
         conn.close()
+    if ok:
+        return jsonify({"ok": True, "state": build_state(admin_pw=pw)})
+    return jsonify({"ok": False})
 
 
 @app.post("/api/settings")
 def update_settings():
     init_db()
     data = request.get_json(silent=True) or {}
+    admin_pw = str(data.get("admin_pw", ""))
     conn = get_db()
     try:
-        if not check_admin(conn, str(data.get("admin_pw", ""))):
+        if not check_admin(conn, admin_pw):
             return jsonify({"ok": False, "error": "관리자 비밀번호가 맞지 않습니다."}), 403
 
-        for field in ("school_name", "grade_class", "teacher_name", "welcome_msg"):
+        for field in (
+            "school_name",
+            "grade_class",
+            "teacher_name",
+            "welcome_msg",
+            "weather_region",
+            "neis_office_code",
+            "neis_school_code",
+            "neis_school_name",
+            "neis_school_addr",
+        ):
             if field in data:
                 val = str(data[field]).strip()
                 conn.execute(
@@ -312,31 +443,35 @@ def update_settings():
             conn.execute(
                 "INSERT OR REPLACE INTO settings (key, value) VALUES ('admin_pw_is_default', '0')"
             )
+            admin_pw = new_pw
 
         bump_revision(conn)
         conn.commit()
     finally:
         conn.close()
-    return jsonify({"ok": True, "state": build_state()})
+    return jsonify({"ok": True, "state": build_state(admin_pw=admin_pw)})
 
 
 @app.post("/api/posts")
 def create_post():
-    import json
-
     init_db()
     data = request.get_json(silent=True) or {}
+    admin_pw = str(data.get("admin_pw", ""))
     conn = get_db()
     try:
-        if not check_admin(conn, str(data.get("admin_pw", ""))):
+        if not check_admin(conn, admin_pw):
             return jsonify({"ok": False, "error": "관리자 비밀번호가 맞지 않습니다."}), 403
 
+        category = str(data.get("category", "")).strip()
+        if category not in ("", "조회", "종례", "안내", "중요"):
+            category = ""
         title = str(data.get("title", "")).strip()
         content = str(data.get("content", "")).strip()
         if not title:
             return jsonify({"ok": False, "error": "제목을 입력해 주세요."}), 400
 
         is_pinned = 1 if data.get("is_pinned") else 0
+        is_completed = 1 if data.get("is_completed") else 0
         links = data.get("links") or []
         clean_links = []
         for lk in links:
@@ -350,40 +485,43 @@ def create_post():
         ts = now_kst()
         cur = conn.execute(
             """
-            INSERT INTO posts (title, content, is_pinned, links_json, created_at, updated_at, is_edited)
-            VALUES (?, ?, ?, ?, ?, ?, 0)
+            INSERT INTO posts (category, title, content, is_pinned, is_completed, links_json, created_at, updated_at, is_edited)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
             """,
-            (title, content, is_pinned, json.dumps(clean_links, ensure_ascii=False), ts, ts),
+            (category, title, content, is_pinned, is_completed, json.dumps(clean_links, ensure_ascii=False), ts, ts),
         )
         post_id = cur.lastrowid
         bump_revision(conn)
         conn.commit()
     finally:
         conn.close()
-    return jsonify({"ok": True, "post_id": post_id, "state": build_state()})
+    return jsonify({"ok": True, "post_id": post_id, "state": build_state(admin_pw=admin_pw)})
 
 
 @app.put("/api/posts/<int:post_id>")
 def update_post(post_id):
-    import json
-
     init_db()
     data = request.get_json(silent=True) or {}
+    admin_pw = str(data.get("admin_pw", ""))
     conn = get_db()
     try:
-        if not check_admin(conn, str(data.get("admin_pw", ""))):
+        if not check_admin(conn, admin_pw):
             return jsonify({"ok": False, "error": "관리자 비밀번호가 맞지 않습니다."}), 403
 
         row = conn.execute("SELECT id FROM posts WHERE id = ?", (post_id,)).fetchone()
         if not row:
             return jsonify({"ok": False, "error": "게시글을 찾을 수 없습니다."}), 404
 
+        category = str(data.get("category", "")).strip()
+        if category not in ("", "조회", "종례", "안내", "중요"):
+            category = ""
         title = str(data.get("title", "")).strip()
         content = str(data.get("content", "")).strip()
         if not title:
             return jsonify({"ok": False, "error": "제목을 입력해 주세요."}), 400
 
         is_pinned = 1 if data.get("is_pinned") else 0
+        is_completed = 1 if data.get("is_completed") else 0
         links = data.get("links") or []
         clean_links = []
         for lk in links:
@@ -398,25 +536,26 @@ def update_post(post_id):
         conn.execute(
             """
             UPDATE posts
-            SET title = ?, content = ?, is_pinned = ?, links_json = ?, updated_at = ?, is_edited = 1
+            SET category = ?, title = ?, content = ?, is_pinned = ?, is_completed = ?, links_json = ?, updated_at = ?, is_edited = 1
             WHERE id = ?
             """,
-            (title, content, is_pinned, json.dumps(clean_links, ensure_ascii=False), ts, post_id),
+            (category, title, content, is_pinned, is_completed, json.dumps(clean_links, ensure_ascii=False), ts, post_id),
         )
         bump_revision(conn)
         conn.commit()
     finally:
         conn.close()
-    return jsonify({"ok": True, "state": build_state()})
+    return jsonify({"ok": True, "state": build_state(admin_pw=admin_pw)})
 
 
 @app.post("/api/posts/<int:post_id>/pin")
 def toggle_pin(post_id):
     init_db()
     data = request.get_json(silent=True) or {}
+    admin_pw = str(data.get("admin_pw", ""))
     conn = get_db()
     try:
-        if not check_admin(conn, str(data.get("admin_pw", ""))):
+        if not check_admin(conn, admin_pw):
             return jsonify({"ok": False, "error": "관리자 비밀번호가 맞지 않습니다."}), 403
 
         row = conn.execute("SELECT is_pinned FROM posts WHERE id = ?", (post_id,)).fetchone()
@@ -432,16 +571,43 @@ def toggle_pin(post_id):
         conn.commit()
     finally:
         conn.close()
-    return jsonify({"ok": True, "state": build_state()})
+    return jsonify({"ok": True, "state": build_state(admin_pw=admin_pw)})
+
+
+@app.post("/api/posts/<int:post_id>/complete")
+def toggle_complete(post_id):
+    init_db()
+    data = request.get_json(silent=True) or {}
+    admin_pw = str(data.get("admin_pw", ""))
+    conn = get_db()
+    try:
+        if not check_admin(conn, admin_pw):
+            return jsonify({"ok": False, "error": "관리자 비밀번호가 맞지 않습니다."}), 403
+
+        row = conn.execute("SELECT is_completed FROM posts WHERE id = ?", (post_id,)).fetchone()
+        if not row:
+            return jsonify({"ok": False, "error": "게시글을 찾을 수 없습니다."}), 404
+
+        new_comp = 0 if row["is_completed"] else 1
+        conn.execute(
+            "UPDATE posts SET is_completed = ?, updated_at = ? WHERE id = ?",
+            (new_comp, now_kst(), post_id),
+        )
+        bump_revision(conn)
+        conn.commit()
+    finally:
+        conn.close()
+    return jsonify({"ok": True, "state": build_state(admin_pw=admin_pw)})
 
 
 @app.delete("/api/posts/<int:post_id>")
 def delete_post(post_id):
     init_db()
     data = request.get_json(silent=True) or {}
+    admin_pw = str(data.get("admin_pw", ""))
     conn = get_db()
     try:
-        if not check_admin(conn, str(data.get("admin_pw", ""))):
+        if not check_admin(conn, admin_pw):
             return jsonify({"ok": False, "error": "관리자 비밀번호가 맞지 않습니다."}), 403
 
         atts = conn.execute(
@@ -461,7 +627,7 @@ def delete_post(post_id):
         conn.commit()
     finally:
         conn.close()
-    return jsonify({"ok": True, "state": build_state()})
+    return jsonify({"ok": True, "state": build_state(admin_pw=admin_pw)})
 
 
 @app.post("/api/upload_init")
@@ -634,6 +800,8 @@ def add_comment(post_id):
     author = str(data.get("author", "")).strip()
     pw = str(data.get("password", "")).strip()
     content = str(data.get("content", "")).strip()
+    is_secret = 1 if data.get("is_secret") else 0
+    admin_pw = str(data.get("admin_pw", "")).strip()
     if not author:
         return jsonify({"ok": False, "error": "이름을 입력해 주세요."}), 400
     if not pw:
@@ -649,16 +817,38 @@ def add_comment(post_id):
 
         conn.execute(
             """
-            INSERT INTO comments (post_id, author, pw_hash, content, created_at)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO comments (post_id, author, pw_hash, content, is_secret, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (post_id, author[:30], hash_pw(pw), content[:500], now_kst()),
+            (post_id, author[:30], hash_pw(pw), content[:500], is_secret, now_kst()),
         )
         bump_revision(conn)
         conn.commit()
     finally:
         conn.close()
-    return jsonify({"ok": True, "state": build_state()})
+    return jsonify({"ok": True, "state": build_state(admin_pw=admin_pw)})
+
+
+@app.post("/api/comments/<int:comment_id>/reveal")
+def reveal_comment(comment_id):
+    init_db()
+    data = request.get_json(silent=True) or {}
+    pw = str(data.get("password", "")).strip()
+    admin_pw = str(data.get("admin_pw", "")).strip()
+
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT pw_hash, content FROM comments WHERE id = ?", (comment_id,)
+        ).fetchone()
+        if not row:
+            return jsonify({"ok": False, "error": "댓글을 찾을 수 없습니다."}), 404
+
+        if check_admin(conn, admin_pw) or verify_pw(pw, row["pw_hash"]):
+            return jsonify({"ok": True, "content": row["content"]})
+        return jsonify({"ok": False, "error": "비밀번호가 맞지 않습니다."}), 403
+    finally:
+        conn.close()
 
 
 @app.delete("/api/comments/<int:comment_id>")
@@ -685,7 +875,280 @@ def delete_comment(comment_id):
         conn.commit()
     finally:
         conn.close()
-    return jsonify({"ok": True, "state": build_state()})
+    return jsonify({"ok": True, "state": build_state(admin_pw=admin_pw)})
+
+
+# --- Calendar (학사 일정) ---
+@app.post("/api/calendar")
+def add_calendar_event():
+    init_db()
+    data = request.get_json(silent=True) or {}
+    admin_pw = str(data.get("admin_pw", "")).strip()
+    conn = get_db()
+    try:
+        if not check_admin(conn, admin_pw):
+            return jsonify({"ok": False, "error": "관리자 비밀번호가 맞지 않습니다."}), 403
+
+        event_date = str(data.get("event_date", "")).strip()
+        title = str(data.get("title", "")).strip()
+        description = str(data.get("description", "")).strip()
+        color = str(data.get("color", "blue")).strip()
+        if color not in ("blue", "red", "green", "amber", "purple"):
+            color = "blue"
+        if not event_date or len(event_date) != 10:
+            return jsonify({"ok": False, "error": "날짜를 선택해 주세요."}), 400
+        if not title:
+            return jsonify({"ok": False, "error": "일정 제목을 입력해 주세요."}), 400
+
+        conn.execute(
+            "INSERT INTO calendar_events (event_date, title, description, color, created_at) VALUES (?, ?, ?, ?, ?)",
+            (event_date, title[:80], description[:300], color, now_kst()),
+        )
+        bump_revision(conn)
+        conn.commit()
+    finally:
+        conn.close()
+    return jsonify({"ok": True, "state": build_state(admin_pw=admin_pw)})
+
+
+@app.delete("/api/calendar/<int:event_id>")
+def delete_calendar_event(event_id):
+    init_db()
+    data = request.get_json(silent=True) or {}
+    admin_pw = str(data.get("admin_pw", "")).strip()
+    conn = get_db()
+    try:
+        if not check_admin(conn, admin_pw):
+            return jsonify({"ok": False, "error": "관리자 비밀번호가 맞지 않습니다."}), 403
+        conn.execute("DELETE FROM calendar_events WHERE id = ?", (event_id,))
+        bump_revision(conn)
+        conn.commit()
+    finally:
+        conn.close()
+    return jsonify({"ok": True, "state": build_state(admin_pw=admin_pw)})
+
+
+# --- 1:1 Direct Messages (담임 1:1 메시지) ---
+@app.post("/api/messages")
+def send_direct_message():
+    init_db()
+    data = request.get_json(silent=True) or {}
+    sender_name = str(data.get("sender_name", "")).strip()
+    sender_info = str(data.get("sender_info", "")).strip()
+    content = str(data.get("content", "")).strip()
+    if not sender_name:
+        return jsonify({"ok": False, "error": "보내는 사람 이름을 입력해 주세요."}), 400
+    if not content:
+        return jsonify({"ok": False, "error": "메시지 내용을 입력해 주세요."}), 400
+
+    conn = get_db()
+    try:
+        conn.execute(
+            "INSERT INTO direct_messages (sender_name, sender_info, content, created_at) VALUES (?, ?, ?, ?)",
+            (sender_name[:30], sender_info[:60], content[:1000], now_kst()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return jsonify({"ok": True})
+
+
+@app.delete("/api/messages/<int:msg_id>")
+def delete_direct_message(msg_id):
+    init_db()
+    data = request.get_json(silent=True) or {}
+    admin_pw = str(data.get("admin_pw", "")).strip()
+    conn = get_db()
+    try:
+        if not check_admin(conn, admin_pw):
+            return jsonify({"ok": False, "error": "관리자 비밀번호가 맞지 않습니다."}), 403
+        conn.execute("DELETE FROM direct_messages WHERE id = ?", (msg_id,))
+        conn.commit()
+    finally:
+        conn.close()
+    return jsonify({"ok": True, "state": build_state(admin_pw=admin_pw)})
+
+
+# --- Weather (Open-Meteo) ---
+def _wmo_info(code):
+    if code == 0:
+        return ("맑음", "☀️")
+    if code in (1, 2):
+        return ("구름 조금", "⛅")
+    if code == 3:
+        return ("흐림", "☁️")
+    if code in (45, 48):
+        return ("안개", "🌫️")
+    if code in (51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82):
+        return ("비", "🌧️")
+    if code in (71, 73, 75, 77, 85, 86):
+        return ("눈", "❄️")
+    if code in (95, 96, 99):
+        return ("천둥번개", "⛈️")
+    return ("맑음", "🌤️")
+
+
+@app.get("/api/weather")
+def get_weather():
+    init_db()
+    region = request.args.get("region", "").strip()
+    if not region:
+        conn = get_db()
+        try:
+            row = conn.execute("SELECT value FROM settings WHERE key = 'weather_region'").fetchone()
+            region = row["value"] if row else "서울"
+        finally:
+            conn.close()
+    if region not in WEATHER_REGIONS:
+        region = "서울"
+
+    now_ts = time.time()
+    cached = _weather_cache.get(region)
+    if cached and now_ts - cached["ts"] < 900:
+        return jsonify(cached["data"])
+
+    lat, lon = WEATHER_REGIONS[region]
+    url = (
+        f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
+        "&current=temperature_2m,relative_humidity_2m,weather_code"
+        "&daily=temperature_2m_max,temperature_2m_min,weather_code"
+        "&timezone=Asia%2FSeoul&forecast_days=1"
+    )
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "OnlineHomeroom/1.0"})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        cur = payload.get("current", {})
+        daily = payload.get("daily", {})
+        code = int(cur.get("weather_code", 0))
+        label, icon = _wmo_info(code)
+        result = {
+            "ok": True,
+            "region": region,
+            "temp": round(float(cur.get("temperature_2m", 0)), 1),
+            "humidity": cur.get("relative_humidity_2m"),
+            "max_temp": round(float((daily.get("temperature_2m_max") or [0])[0]), 1),
+            "min_temp": round(float((daily.get("temperature_2m_min") or [0])[0]), 1),
+            "label": label,
+            "icon": icon,
+        }
+        _weather_cache[region] = {"ts": now_ts, "data": result}
+        return jsonify(result)
+    except Exception:
+        return jsonify({"ok": False, "region": region, "error": "날씨 정보를 불러오지 못했습니다."})
+
+
+# --- NEIS School Search & Meals ---
+@app.get("/api/schools/search")
+def search_schools():
+    q = request.args.get("q", "").strip()
+    if not q:
+        return jsonify({"ok": True, "schools": []})
+    params = urllib.parse.urlencode({"Type": "json", "SCHUL_NM": q, "pSize": "20"})
+    url = f"https://open.neis.go.kr/hub/schoolInfo?{params}"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "OnlineHomeroom/1.0"})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        rows = []
+        if "schoolInfo" in payload and len(payload["schoolInfo"]) > 1:
+            rows = payload["schoolInfo"][1].get("row", [])
+        schools = [
+            {
+                "office_code": r.get("ATPT_OFCDC_SC_CODE", ""),
+                "office_name": r.get("ATPT_OFCDC_SC_NM", ""),
+                "school_code": r.get("SD_SCHUL_CODE", ""),
+                "school_name": r.get("SCHUL_NM", ""),
+                "kind": r.get("SCHUL_KND_SC_NM", ""),
+                "addr": r.get("ORG_RDNMA", ""),
+            }
+            for r in rows
+        ]
+        return jsonify({"ok": True, "schools": schools})
+    except Exception:
+        return jsonify({"ok": False, "schools": [], "error": "학교 검색 중 오류가 발생했습니다."})
+
+
+@app.get("/api/meals")
+def get_meals():
+    init_db()
+    date_str = request.args.get("date", "").strip()
+    if not date_str:
+        date_str = datetime.now(KST).strftime("%Y-%m-%d")
+    ymd = date_str.replace("-", "")
+
+    office_code = request.args.get("office_code", "").strip()
+    school_code = request.args.get("school_code", "").strip()
+    school_name = request.args.get("school_name", "").strip()
+
+    if not office_code or not school_code:
+        conn = get_db()
+        try:
+            rows = conn.execute(
+                "SELECT key, value FROM settings WHERE key IN ('neis_office_code', 'neis_school_code', 'neis_school_name')"
+            ).fetchall()
+            s = {r["key"]: r["value"] for r in rows}
+            office_code = s.get("neis_office_code", "")
+            school_code = s.get("neis_school_code", "")
+            school_name = s.get("neis_school_name", "")
+        finally:
+            conn.close()
+
+    if not office_code or not school_code:
+        return jsonify({"ok": True, "configured": False, "date": date_str, "meals": []})
+
+    cache_key = f"{office_code}:{school_code}:{ymd}"
+    now_ts = time.time()
+    cached = _meal_cache.get(cache_key)
+    if cached and now_ts - cached["ts"] < 1800:
+        return jsonify(cached["data"])
+
+    params = urllib.parse.urlencode(
+        {
+            "Type": "json",
+            "ATPT_OFCDC_SC_CODE": office_code,
+            "SD_SCHUL_CODE": school_code,
+            "MLSV_YMD": ymd,
+        }
+    )
+    url = f"https://open.neis.go.kr/hub/mealServiceDietInfo?{params}"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "OnlineHomeroom/1.0"})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        meals = []
+        if "mealServiceDietInfo" in payload and len(payload["mealServiceDietInfo"]) > 1:
+            rows = payload["mealServiceDietInfo"][1].get("row", [])
+            for r in rows:
+                raw_dish = r.get("DDISH_NM", "")
+                dishes = [d.strip() for d in raw_dish.replace("<br/>", "\n").split("\n") if d.strip()]
+                meals.append(
+                    {
+                        "type": r.get("MMEAL_SC_NM", "중식"),
+                        "dishes": dishes,
+                        "cal": r.get("CAL_INFO", ""),
+                    }
+                )
+        result = {
+            "ok": True,
+            "configured": True,
+            "school_name": school_name,
+            "date": date_str,
+            "meals": meals,
+        }
+        _meal_cache[cache_key] = {"ts": now_ts, "data": result}
+        return jsonify(result)
+    except Exception:
+        return jsonify(
+            {
+                "ok": False,
+                "configured": True,
+                "school_name": school_name,
+                "date": date_str,
+                "meals": [],
+                "error": "급식 정보를 불러오지 못했습니다.",
+            }
+        )
 
 
 @app.get("/")
