@@ -195,6 +195,62 @@
     opacity: 0.92;
   }
 
+  .quick-nav-bar {
+    margin-top: 12px;
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .quick-nav-btn {
+    background: rgba(255, 255, 255, 0.2);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: 999px;
+    padding: 6px 13px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+    backdrop-filter: blur(4px);
+    transition: background 0.15s ease, transform 0.08s ease;
+  }
+  .quick-nav-btn:hover {
+    background: rgba(255, 255, 255, 0.32);
+  }
+  .quick-nav-btn:active {
+    transform: scale(0.97);
+  }
+
+  .scroll-top-btn {
+    position: fixed;
+    right: 18px;
+    bottom: calc(20px + env(safe-area-inset-bottom));
+    z-index: 900;
+    background: #1e3a8a;
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 999px;
+    padding: 10px 15px;
+    font-size: 0.84rem;
+    font-weight: 700;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.24);
+    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(8px);
+    transition: opacity 0.2s ease, transform 0.2s ease, background 0.15s ease;
+  }
+  .scroll-top-btn.visible {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0);
+  }
+  .scroll-top-btn:hover {
+    background: #1d4ed8;
+  }
+  body.admin-mode .scroll-top-btn {
+    background: #b45309;
+  }
+
   .sync-bar {
     margin-top: 10px;
     padding: 8px 12px;
@@ -660,6 +716,46 @@
   }
   .post-body-wrap.hidden-body {
     display: none;
+  }
+
+  .post-title-clickable {
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .post-title-clickable:hover .post-title {
+    color: var(--primary);
+  }
+  .post-toggle-chip {
+    flex-shrink: 0;
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: var(--primary);
+    background: var(--primary-soft);
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid #bfdbfe;
+  }
+  .post-card.collapsed {
+    padding-top: 14px;
+    padding-bottom: 14px;
+  }
+  .post-period-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #f1f5f9;
+    color: #475569;
+  }
+  .post-period-badge.scheduled {
+    background: #fef3c7;
+    color: #92400e;
   }
 
   .completed-bar {
@@ -1158,6 +1254,12 @@
       <span class="grade-class-pill" id="gradeClassEl">학년 반</span>
     </div>
     <p class="welcome-line" id="welcomeEl"></p>
+    <nav class="quick-nav-bar" aria-label="화면 빠른 이동">
+      <button type="button" class="quick-nav-btn" data-scroll-target="sec-calendar">📅 학사일정</button>
+      <button type="button" class="quick-nav-btn" data-scroll-target="sec-weather">🌤️ 날씨</button>
+      <button type="button" class="quick-nav-btn" data-scroll-target="sec-meal">🍱 급식</button>
+      <button type="button" class="quick-nav-btn" data-scroll-target="sec-notices">📋 공지</button>
+    </nav>
     <div class="sync-bar" id="syncBar" style="display:none;">
       <span><span class="sync-dot"></span><span id="syncText">실시간 반영됨</span></span>
       <button type="button" class="btn-board btn-sm" id="previewStudentBtn">👀 학생 화면으로 보기 확인</button>
@@ -1202,7 +1304,7 @@
     <!-- Left Sidebar: Calendar + Weather + School Meal -->
     <aside class="sidebar">
       <!-- 1. 학사 일정 달력 -->
-      <section class="side-card">
+      <section class="side-card" id="sec-calendar">
         <div class="side-card-head">
           <h2 class="side-card-title">📅 학사 일정</h2>
           <div class="cal-nav">
@@ -1222,7 +1324,7 @@
       </section>
 
       <!-- 2. 지역 날씨 -->
-      <section class="side-card">
+      <section class="side-card" id="sec-weather">
         <div class="side-card-head" style="flex-wrap:wrap;">
           <h2 class="side-card-title">🌤️ 우리 지역 날씨</h2>
         </div>
@@ -1236,7 +1338,7 @@
       </section>
 
       <!-- 3. 학교 급식 -->
-      <section class="side-card">
+      <section class="side-card" id="sec-meal">
         <div class="side-card-head">
           <h2 class="side-card-title">🍱 오늘의 급식</h2>
           <button type="button" class="btn-soft btn-xs" id="chooseSchoolBtn">🏫 학교 선택</button>
@@ -1254,7 +1356,7 @@
     </aside>
 
     <!-- Right Main: Notices -->
-    <section class="main-col">
+    <section class="main-col" id="sec-notices">
       <div class="aud-filter-bar" id="audFilterBar">
         <button type="button" class="aud-filter-btn active" data-aud="ALL">📋 전체 공지</button>
         <button type="button" class="aud-filter-btn" data-aud="학생">🎓 학생 공지</button>
@@ -1363,6 +1465,15 @@
         <button type="button" class="btn-primary btn-sm" id="insertInlineBtn">삽입</button>
       </div>
       <textarea id="postContentInput" placeholder="학생들에게 전달할 내용을 적어주세요. 본문 중간 원하는 위치에 바로가기 버튼을 넣을 수 있어요."></textarea>
+    </div>
+    <div class="field">
+      <label>게시 기간 설정 (선택)</label>
+      <div style="display:grid; grid-template-columns: 1fr auto 1fr; gap:8px; align-items:center;">
+        <input type="date" id="postStartInput" aria-label="게시 시작일">
+        <span style="color:var(--text-muted); font-size:0.85rem;">~</span>
+        <input type="date" id="postEndInput" aria-label="게시 종료일">
+      </div>
+      <p class="hint-text" style="margin-top:4px;">종료일이 지나면 자동으로 완료(숨김) 처리되고 상단 고정도 해제돼요. 비워두면 기간 제한 없이 계속 게시됩니다.</p>
     </div>
     <div class="field">
       <label class="checkbox-row">
@@ -1616,7 +1727,7 @@
   let deletingCommentId = null;
   let revealingCommentId = null;
   let revealedComments = {}; // commentId -> decrypted text for current viewer
-  let expandedCompletedPosts = {}; // postId -> true
+  let expandedPosts = {}; // postId -> true (collapsed by default)
   let selectedCategories = [];
   let selectedAudiences = ["학생", "학부모"];
   let activeAudFilter = "ALL";
@@ -2304,28 +2415,30 @@
       lbl.className = "section-label";
       lbl.textContent = "📌 고정 공지사항";
       root.appendChild(lbl);
-      pinned.forEach((p) => root.appendChild(buildPostCard(p)));
+      pinned.forEach((p, idx) => root.appendChild(buildPostCard(p, idx, pinned.length)));
     }
     if (normal.length) {
       const lbl = document.createElement("div");
       lbl.className = "section-label";
       lbl.textContent = "📋 안내사항";
       root.appendChild(lbl);
-      normal.forEach((p) => root.appendChild(buildPostCard(p)));
+      normal.forEach((p, idx) => root.appendChild(buildPostCard(p, idx, normal.length)));
     }
     if (completed.length) {
       const lbl = document.createElement("div");
       lbl.className = "section-label";
       lbl.textContent = "✅ 완료된 공지 (내용 숨김)";
       root.appendChild(lbl);
-      completed.forEach((p) => root.appendChild(buildPostCard(p)));
+      completed.forEach((p, idx) => root.appendChild(buildPostCard(p, idx, completed.length)));
     }
   }
 
-  function buildPostCard(p) {
+  function buildPostCard(p, idxInGroup, groupLen) {
     const adminView = effectiveAdmin();
+    const isExpanded = !!expandedPosts[p.id];
+    const isBodyHidden = !isExpanded;
     const card = document.createElement("article");
-    card.className = "post-card" + (p.is_pinned ? " pinned" : "") + (p.is_completed ? " completed" : "");
+    card.className = "post-card" + (p.is_pinned ? " pinned" : "") + (p.is_completed ? " completed" : "") + (isBodyHidden ? " collapsed" : "");
 
     const header = document.createElement("div");
     header.className = "post-header";
@@ -2361,12 +2474,40 @@
       db.textContent = "✅ 완료";
       badges.appendChild(db);
     }
+    if (p.publish_start || p.publish_end) {
+      const periodBadge = document.createElement("span");
+      const todayKst = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+      const isFuture = p.publish_start && p.publish_start > todayKst;
+      periodBadge.className = "post-period-badge" + (isFuture ? " scheduled" : "");
+      if (isFuture) {
+        periodBadge.textContent = `⏳ 게시예정 ${p.publish_start}~${p.publish_end || ""}`;
+      } else {
+        periodBadge.textContent = `🗓️ ${p.publish_start || "~"} ~ ${p.publish_end || "계속"}`;
+      }
+      badges.appendChild(periodBadge);
+    }
     if (badges.children.length) left.appendChild(badges);
+
+    const titleRow = document.createElement("div");
+    titleRow.className = "post-title-clickable";
+    titleRow.onclick = () => {
+      expandedPosts[p.id] = !expandedPosts[p.id];
+      renderPosts();
+    };
 
     const h3 = document.createElement("h3");
     h3.className = "post-title";
     h3.textContent = p.title;
-    left.appendChild(h3);
+    titleRow.appendChild(h3);
+
+    const toggleChip = document.createElement("span");
+    toggleChip.className = "post-toggle-chip";
+    const attCount = (p.attachments || []).length;
+    const cmtCount = (p.comments || []).length;
+    const extraHint = [attCount ? `📎${attCount}` : "", cmtCount ? `💬${cmtCount}` : ""].filter(Boolean).join(" ");
+    toggleChip.textContent = isBodyHidden ? (extraHint ? `${extraHint} · 펼치기 ▾` : "펼치기 ▾") : "접기 ▴";
+    titleRow.appendChild(toggleChip);
+    left.appendChild(titleRow);
 
     const meta = document.createElement("div");
     meta.className = "post-meta";
@@ -2377,6 +2518,22 @@
     if (adminView) {
       const actions = document.createElement("div");
       actions.className = "post-admin-actions";
+
+      const upBtn = document.createElement("button");
+      upBtn.type = "button";
+      upBtn.className = "btn-soft btn-sm";
+      upBtn.textContent = "▲";
+      upBtn.title = "위로 이동";
+      upBtn.disabled = idxInGroup === 0;
+      upBtn.onclick = () => movePost(p.id, "up");
+
+      const downBtn = document.createElement("button");
+      downBtn.type = "button";
+      downBtn.className = "btn-soft btn-sm";
+      downBtn.textContent = "▼";
+      downBtn.title = "아래로 이동";
+      downBtn.disabled = idxInGroup >= groupLen - 1;
+      downBtn.onclick = () => movePost(p.id, "down");
 
       const compBtn = document.createElement("button");
       compBtn.type = "button";
@@ -2402,27 +2559,10 @@
       delBtn.textContent = "삭제";
       delBtn.onclick = () => deletePost(p.id);
 
-      actions.append(compBtn, pinBtn, editBtn, delBtn);
+      actions.append(upBtn, downBtn, compBtn, pinBtn, editBtn, delBtn);
       header.appendChild(actions);
     }
     card.appendChild(header);
-
-    const isBodyHidden = p.is_completed && !expandedCompletedPosts[p.id];
-    if (p.is_completed) {
-      const compBar = document.createElement("div");
-      compBar.className = "completed-bar";
-      compBar.innerHTML = `<span>완료된 공지여서 본문이 숨겨져 있습니다.</span>`;
-      const toggleViewBtn = document.createElement("button");
-      toggleViewBtn.type = "button";
-      toggleViewBtn.className = "btn-soft btn-xs";
-      toggleViewBtn.textContent = isBodyHidden ? "내용 펼쳐보기 ▾" : "내용 접기 ▴";
-      toggleViewBtn.onclick = () => {
-        expandedCompletedPosts[p.id] = !expandedCompletedPosts[p.id];
-        renderPosts();
-      };
-      compBar.appendChild(toggleViewBtn);
-      card.appendChild(compBar);
-    }
 
     const bodyWrap = document.createElement("div");
     bodyWrap.className = "post-body-wrap" + (isBodyHidden ? " hidden-body" : "");
@@ -2840,6 +2980,8 @@
     syncCatPills();
     $("postTitleInput").value = post ? post.title : "";
     $("postContentInput").value = post ? post.content : "";
+    $("postStartInput").value = post ? (post.publish_start || "") : "";
+    $("postEndInput").value = post ? (post.publish_end || "") : "";
     $("postPinInput").checked = post ? !!post.is_pinned : false;
     $("postFilesInput").value = "";
     $("uploadProgressText").textContent = "";
@@ -2921,7 +3063,14 @@
   $("postSaveBtn").onclick = async () => {
     const title = $("postTitleInput").value.trim();
     const content = $("postContentInput").value;
+    const publish_start = $("postStartInput").value;
+    const publish_end = $("postEndInput").value;
     const is_pinned = $("postPinInput").checked;
+    if (publish_start && publish_end && publish_start > publish_end) {
+      $("postError").textContent = "게시 종료일은 시작일 이후로 설정해 주세요.";
+      $("postError").style.display = "block";
+      return;
+    }
     const links = [];
     $("linksEditor").querySelectorAll(".link-editor-row").forEach((r) => {
       const ins = r.querySelectorAll("input");
@@ -2936,14 +3085,14 @@
         const res = await apiFetch(`api/posts/${editingPostId}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ admin_pw: adminPw, category: selectedCategories, audience: selectedAudiences, title, content, is_pinned, links }),
+          body: JSON.stringify({ admin_pw: adminPw, category: selectedCategories, audience: selectedAudiences, title, content, publish_start, publish_end, is_pinned, links }),
         });
         state = res.state;
       } else {
         const res = await apiFetch("api/posts", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ admin_pw: adminPw, category: selectedCategories, audience: selectedAudiences, title, content, is_pinned, links }),
+          body: JSON.stringify({ admin_pw: adminPw, category: selectedCategories, audience: selectedAudiences, title, content, publish_start, publish_end, is_pinned, links }),
         });
         state = res.state;
         postId = res.post_id;
@@ -2986,9 +3135,21 @@
         body: JSON.stringify({ admin_pw: adminPw }),
       });
       state = res.state;
-      delete expandedCompletedPosts[postId];
+      delete expandedPosts[postId];
       render();
       showToast("공지 완료 상태가 변경되었어요.");
+    } catch (e) { showToast(e.message); }
+  }
+
+  async function movePost(postId, direction) {
+    try {
+      const res = await apiFetch(`api/posts/${postId}/move`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ admin_pw: adminPw, direction }),
+      });
+      state = res.state;
+      renderPosts();
     } catch (e) { showToast(e.message); }
   }
 
@@ -3535,6 +3696,35 @@
     loadWeather();
     loadMeals();
   });
+
+  // Quick navigation & scroll-to-top button
+  document.querySelectorAll(".quick-nav-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.getAttribute("data-scroll-target");
+      const targetEl = document.getElementById(id);
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
+  });
+
+  const scrollTopBtn = document.createElement("button");
+  scrollTopBtn.type = "button";
+  scrollTopBtn.className = "scroll-top-btn";
+  scrollTopBtn.textContent = "⬆️ 맨 위로";
+  scrollTopBtn.setAttribute("aria-label", "처음 위치로 돌아가기");
+  scrollTopBtn.addEventListener("click", () => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+  document.body.appendChild(scrollTopBtn);
+
+  window.addEventListener("scroll", () => {
+    if (window.scrollY > 220) {
+      scrollTopBtn.classList.add("visible");
+    } else {
+      scrollTopBtn.classList.remove("visible");
+    }
+  }, { passive: true });
 })();
 </script>
 </body>

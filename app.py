@@ -225,6 +225,9 @@ def init_db():
                 content TEXT NOT NULL,
                 is_pinned INTEGER NOT NULL DEFAULT 0,
                 is_completed INTEGER NOT NULL DEFAULT 0,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                publish_start TEXT NOT NULL DEFAULT '',
+                publish_end TEXT NOT NULL DEFAULT '',
                 links_json TEXT NOT NULL DEFAULT '[]',
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
@@ -310,6 +313,13 @@ def init_db():
             conn.execute("ALTER TABLE posts ADD COLUMN audience TEXT NOT NULL DEFAULT '전체'")
         if "is_completed" not in post_cols:
             conn.execute("ALTER TABLE posts ADD COLUMN is_completed INTEGER NOT NULL DEFAULT 0")
+        if "sort_order" not in post_cols:
+            conn.execute("ALTER TABLE posts ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0")
+            conn.execute("UPDATE posts SET sort_order = id WHERE sort_order = 0")
+        if "publish_start" not in post_cols:
+            conn.execute("ALTER TABLE posts ADD COLUMN publish_start TEXT NOT NULL DEFAULT ''")
+        if "publish_end" not in post_cols:
+            conn.execute("ALTER TABLE posts ADD COLUMN publish_end TEXT NOT NULL DEFAULT ''")
 
         cmt_cols = {r["name"] for r in conn.execute("PRAGMA table_info(comments)").fetchall()}
         if "is_secret" not in cmt_cols:
@@ -438,8 +448,20 @@ def build_state(admin_pw=None):
             "neis_school_addr": s.get("neis_school_addr", ""),
         }
 
+        today_str = datetime.now(KST).strftime("%Y-%m-%d")
+        expired_rows = conn.execute(
+            "SELECT id FROM posts WHERE publish_end != '' AND publish_end < ? AND (is_completed = 0 OR is_pinned = 1)",
+            (today_str,),
+        ).fetchall()
+        if expired_rows:
+            conn.execute(
+                "UPDATE posts SET is_completed = 1, is_pinned = 0 WHERE publish_end != '' AND publish_end < ? AND (is_completed = 0 OR is_pinned = 1)",
+                (today_str,),
+            )
+            conn.commit()
+
         post_rows = conn.execute(
-            "SELECT * FROM posts ORDER BY is_pinned DESC, is_completed ASC, id DESC"
+            "SELECT * FROM posts ORDER BY is_pinned DESC, is_completed ASC, sort_order DESC, id DESC"
         ).fetchall()
         att_rows = conn.execute(
             "SELECT id, post_id, filename, mime_type, size_bytes, created_at FROM attachments ORDER BY created_at ASC"
@@ -475,6 +497,10 @@ def build_state(admin_pw=None):
 
         posts = []
         for p in post_rows:
+            pub_start = p["publish_start"] or ""
+            pub_end = p["publish_end"] or ""
+            if (not is_admin) and pub_start and pub_start > today_str:
+                continue
             try:
                 links = json.loads(p["links_json"] or "[]")
             except Exception:
@@ -488,6 +514,9 @@ def build_state(admin_pw=None):
                     "content": p["content"],
                     "is_pinned": bool(p["is_pinned"]),
                     "is_completed": bool(p["is_completed"]),
+                    "sort_order": int(p["sort_order"] or 0),
+                    "publish_start": pub_start,
+                    "publish_end": pub_end,
                     "links": links,
                     "created_at": p["created_at"],
                     "updated_at": p["updated_at"],
@@ -688,6 +717,12 @@ def create_post():
 
         is_pinned = 1 if data.get("is_pinned") else 0
         is_completed = 1 if data.get("is_completed") else 0
+        publish_start = str(data.get("publish_start", "")).strip()
+        publish_end = str(data.get("publish_end", "")).strip()
+        today_str = datetime.now(KST).strftime("%Y-%m-%d")
+        if publish_end and publish_end < today_str:
+            is_completed = 1
+            is_pinned = 0
         links = data.get("links") or []
         clean_links = []
         for lk in links:
@@ -699,12 +734,14 @@ def create_post():
                 clean_links.append({"label": label or url, "url": url})
 
         ts = now_kst()
+        max_order_row = conn.execute("SELECT COALESCE(MAX(sort_order), 0) AS mx FROM posts").fetchone()
+        next_order = int(max_order_row["mx"]) + 1
         cur = conn.execute(
             """
-            INSERT INTO posts (category, audience, title, content, is_pinned, is_completed, links_json, created_at, updated_at, is_edited)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+            INSERT INTO posts (category, audience, title, content, is_pinned, is_completed, sort_order, publish_start, publish_end, links_json, created_at, updated_at, is_edited)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
             """,
-            (category, audience, title, content, is_pinned, is_completed, json.dumps(clean_links, ensure_ascii=False), ts, ts),
+            (category, audience, title, content, is_pinned, is_completed, next_order, publish_start, publish_end, json.dumps(clean_links, ensure_ascii=False), ts, ts),
         )
         post_id = cur.lastrowid
         bump_revision(conn)
@@ -754,6 +791,12 @@ def update_post(post_id):
 
         is_pinned = 1 if data.get("is_pinned") else 0
         is_completed = 1 if data.get("is_completed") else 0
+        publish_start = str(data.get("publish_start", "")).strip()
+        publish_end = str(data.get("publish_end", "")).strip()
+        today_str = datetime.now(KST).strftime("%Y-%m-%d")
+        if publish_end and publish_end < today_str:
+            is_completed = 1
+            is_pinned = 0
         links = data.get("links") or []
         clean_links = []
         for lk in links:
@@ -768,10 +811,10 @@ def update_post(post_id):
         conn.execute(
             """
             UPDATE posts
-            SET category = ?, audience = ?, title = ?, content = ?, is_pinned = ?, is_completed = ?, links_json = ?, updated_at = ?, is_edited = 1
+            SET category = ?, audience = ?, title = ?, content = ?, is_pinned = ?, is_completed = ?, publish_start = ?, publish_end = ?, links_json = ?, updated_at = ?, is_edited = 1
             WHERE id = ?
             """,
-            (category, audience, title, content, is_pinned, is_completed, json.dumps(clean_links, ensure_ascii=False), ts, post_id),
+            (category, audience, title, content, is_pinned, is_completed, publish_start, publish_end, json.dumps(clean_links, ensure_ascii=False), ts, post_id),
         )
         bump_revision(conn)
         conn.commit()
@@ -827,6 +870,55 @@ def toggle_complete(post_id):
         )
         bump_revision(conn)
         conn.commit()
+    finally:
+        conn.close()
+    return jsonify({"ok": True, "state": build_state(admin_pw=admin_pw)})
+
+
+@app.post("/api/posts/<int:post_id>/move")
+def move_post(post_id):
+    init_db()
+    data = request.get_json(silent=True) or {}
+    admin_pw = str(data.get("admin_pw", ""))
+    direction = str(data.get("direction", "")).strip()
+    if direction not in ("up", "down"):
+        return jsonify({"ok": False, "error": "이동 방향이 올바르지 않습니다."}), 400
+    conn = get_db()
+    try:
+        if not check_admin(conn, admin_pw):
+            return jsonify({"ok": False, "error": "관리자 비밀번호가 맞지 않습니다."}), 403
+
+        target = conn.execute(
+            "SELECT id, is_pinned, is_completed FROM posts WHERE id = ?", (post_id,)
+        ).fetchone()
+        if not target:
+            return jsonify({"ok": False, "error": "게시글을 찾을 수 없습니다."}), 404
+
+        # Normalize sort_order across all posts to guarantee unique descending values
+        all_rows = conn.execute(
+            "SELECT id FROM posts ORDER BY sort_order DESC, id DESC"
+        ).fetchall()
+        total = len(all_rows)
+        for idx, r in enumerate(all_rows):
+            conn.execute("UPDATE posts SET sort_order = ? WHERE id = ?", (total - idx, r["id"]))
+
+        group_rows = conn.execute(
+            "SELECT id, sort_order FROM posts WHERE is_pinned = ? AND is_completed = ? ORDER BY sort_order DESC, id DESC",
+            (target["is_pinned"], target["is_completed"]),
+        ).fetchall()
+        idx_list = [r["id"] for r in group_rows]
+        if post_id not in idx_list:
+            return jsonify({"ok": True, "state": build_state(admin_pw=admin_pw)})
+
+        pos = idx_list.index(post_id)
+        swap_pos = pos - 1 if direction == "up" else pos + 1
+        if 0 <= swap_pos < len(group_rows):
+            a = group_rows[pos]
+            b = group_rows[swap_pos]
+            conn.execute("UPDATE posts SET sort_order = ? WHERE id = ?", (b["sort_order"], a["id"]))
+            conn.execute("UPDATE posts SET sort_order = ? WHERE id = ?", (a["sort_order"], b["id"]))
+            bump_revision(conn)
+            conn.commit()
     finally:
         conn.close()
     return jsonify({"ok": True, "state": build_state(admin_pw=admin_pw)})
