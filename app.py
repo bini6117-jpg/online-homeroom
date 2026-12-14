@@ -17,24 +17,150 @@ app = Flask(__name__)
 KST = timezone(timedelta(hours=9))
 CHUNK_SIZE = 100 * 1024  # 100 KB raw bytes per chunk (safe under 192 KB limit)
 
-WEATHER_REGIONS = {
-    "서울": (37.5665, 126.9780),
-    "인천": (37.4563, 126.7052),
-    "수원·경기": (37.2636, 127.0286),
-    "부산": (35.1796, 129.0756),
-    "대구": (35.8714, 128.6014),
-    "대전": (36.3504, 127.3845),
-    "광주": (35.1595, 126.8526),
-    "울산": (35.5384, 129.3114),
-    "세종": (36.4801, 127.2890),
-    "춘천·강원": (37.8813, 127.7298),
-    "청주·충북": (36.6424, 127.4890),
-    "홍성·충남": (36.6013, 126.6608),
-    "전주·전북": (35.8242, 127.1480),
-    "목포·전남": (34.8118, 126.3922),
-    "안동·경북": (36.5684, 128.7294),
-    "창원·경남": (35.2280, 128.6811),
-    "제주": (33.4996, 126.5312),
+WEATHER_PROVINCES = {
+    "서울특별시": {
+        "서울 전체(중구)": (37.5665, 126.9780),
+        "강남구·서초구": (37.4979, 127.0276),
+        "송파구·강동구": (37.5145, 127.1059),
+        "강서구·양천구": (37.5509, 126.8495),
+        "마포구·서대문구": (37.5663, 126.9019),
+        "노원구·도봉구": (37.6542, 127.0568),
+        "영등포구·구로구": (37.5264, 126.8962),
+        "성동구·광진구": (37.5633, 127.0371),
+    },
+    "경기도": {
+        "수원시": (37.2636, 127.0286),
+        "성남시": (37.4200, 127.1267),
+        "용인시": (37.2411, 127.1775),
+        "고양시": (37.6584, 126.8320),
+        "화성시": (37.1995, 126.8312),
+        "부천시": (37.5034, 126.7660),
+        "안산시": (37.3219, 126.8309),
+        "안양시": (37.3943, 126.9568),
+        "남양주시": (37.6360, 127.2165),
+        "평택시": (36.9921, 127.1129),
+        "시흥시": (37.3800, 126.8029),
+        "파주시": (37.7599, 126.7802),
+        "의정부시": (37.7381, 127.0337),
+        "김포시": (37.6152, 126.7156),
+        "광주시": (37.4294, 127.2551),
+        "광명시": (37.4786, 126.8644),
+        "군포시": (37.3617, 126.9352),
+        "하남시": (37.5393, 127.2149),
+        "오산시": (37.1498, 127.0772),
+        "이천시": (37.2720, 127.4350),
+        "양주시": (37.7853, 127.0458),
+        "구리시": (37.5943, 127.1296),
+        "안성시": (37.0080, 127.2797),
+        "포천시": (37.8949, 127.2003),
+        "의왕시": (37.3449, 126.9683),
+        "여주시": (37.2983, 127.6374),
+        "양평군": (37.4917, 127.4876),
+        "동두천시": (37.9035, 127.0605),
+        "과천시": (37.4292, 126.9874),
+        "가평군": (37.8315, 127.5095),
+        "연천군": (38.0965, 127.0749),
+    },
+    "인천광역시": {
+        "인천 전체(남동구)": (37.4563, 126.7052),
+        "연수구(송도)": (37.4102, 126.6788),
+        "서구(청라·검단)": (37.5454, 126.6760),
+        "부평구": (37.5074, 126.7218),
+        "중구(영종)": (37.4737, 126.6216),
+        "강화군": (37.7465, 126.4881),
+    },
+    "강원특별자치도": {
+        "춘천시": (37.8813, 127.7298),
+        "원주시": (37.3422, 127.9202),
+        "강릉시": (37.7519, 128.8761),
+        "동해시": (37.5247, 129.1143),
+        "속초시": (38.2070, 128.5918),
+        "삼척시": (37.4499, 129.1653),
+        "태백시": (37.1641, 128.9856),
+        "홍천군": (37.6970, 127.8887),
+        "평창군": (37.3705, 128.3900),
+    },
+    "충청북도": {
+        "청주시": (36.6424, 127.4890),
+        "충주시": (36.9910, 127.9259),
+        "제천시": (37.1326, 128.1910),
+        "음성군": (36.9403, 127.6905),
+        "진천군": (36.8554, 127.4355),
+    },
+    "충청남도": {
+        "천안시": (36.8151, 127.1139),
+        "아산시": (36.7898, 127.0018),
+        "서산시": (36.7845, 126.4503),
+        "당진시": (36.8898, 126.6458),
+        "논산시": (36.1872, 127.0987),
+        "공주시": (36.4466, 127.1190),
+        "보령시": (36.3335, 126.6129),
+        "홍성군": (36.6013, 126.6608),
+    },
+    "대전광역시": {
+        "대전 전체(서구)": (36.3504, 127.3845),
+        "유성구": (36.3623, 127.3563),
+        "동구·중구": (36.3255, 127.4214),
+    },
+    "세종특별자치시": {
+        "세종시": (36.4801, 127.2890),
+    },
+    "전북특별자치도": {
+        "전주시": (35.8242, 127.1480),
+        "익산시": (35.9483, 126.9576),
+        "군산시": (35.9677, 126.7366),
+        "정읍시": (35.5699, 126.8559),
+        "남원시": (35.4164, 127.3905),
+        "김제시": (35.8036, 126.8807),
+    },
+    "전라남도": {
+        "목포시": (34.8118, 126.3922),
+        "여수시": (34.7604, 127.6622),
+        "순천시": (34.9506, 127.4872),
+        "광양시": (34.9407, 127.6959),
+        "나주시": (35.0158, 126.7108),
+        "무안군": (34.9905, 126.4816),
+    },
+    "광주광역시": {
+        "광주 전체(서구)": (35.1595, 126.8526),
+        "북구·광산구": (35.1741, 126.9121),
+    },
+    "경상북도": {
+        "포항시": (36.0190, 129.3435),
+        "구미시": (36.1195, 128.3446),
+        "경주시": (35.8562, 129.2247),
+        "경산시": (35.8250, 128.7414),
+        "안동시": (36.5684, 128.7294),
+        "김천시": (36.1398, 128.1136),
+        "영주시": (36.8057, 128.6240),
+        "상주시": (36.4109, 128.1590),
+    },
+    "경상남도": {
+        "창원시": (35.2280, 128.6811),
+        "김해시": (35.2285, 128.8894),
+        "양산시": (35.3350, 129.0372),
+        "진주시": (35.1800, 128.1076),
+        "거제시": (34.8806, 128.6211),
+        "통영시": (34.8544, 128.4332),
+        "사천시": (35.0037, 128.0642),
+        "밀양시": (35.5038, 128.7466),
+    },
+    "대구광역시": {
+        "대구 전체(중구)": (35.8714, 128.6014),
+        "수성구·달서구": (35.8581, 128.6306),
+    },
+    "부산광역시": {
+        "부산 전체(연제구)": (35.1796, 129.0756),
+        "해운대구·수영구": (35.1631, 129.1636),
+        "사하구·강서구": (35.1045, 128.9748),
+    },
+    "울산광역시": {
+        "울산 전체(남구)": (35.5384, 129.3114),
+    },
+    "제주특별자치도": {
+        "제주시": (33.4996, 126.5312),
+        "서귀포시": (33.2541, 126.5601),
+    },
 }
 
 _weather_cache = {}
@@ -164,7 +290,8 @@ def init_db():
 
         # Ensure new default settings exist
         extra_defaults = {
-            "weather_region": "서울",
+            "weather_province": "서울특별시",
+            "weather_city": "서울 전체(중구)",
             "neis_office_code": "",
             "neis_school_code": "",
             "neis_school_name": "",
@@ -264,7 +391,8 @@ def build_state(admin_pw=None):
             "last_updated": s.get("last_updated", ""),
             "revision": int(s.get("revision", "1")),
             "admin_pw_is_default": s.get("admin_pw_is_default", "1") == "1",
-            "weather_region": s.get("weather_region", "서울"),
+            "weather_province": s.get("weather_province", "서울특별시"),
+            "weather_city": s.get("weather_city", "서울 전체(중구)"),
             "neis_office_code": s.get("neis_office_code", ""),
             "neis_school_code": s.get("neis_school_code", ""),
             "neis_school_name": s.get("neis_school_name", ""),
@@ -366,7 +494,7 @@ def build_state(admin_pw=None):
             "posts": posts,
             "calendar_events": calendar_events,
             "direct_messages": direct_messages,
-            "weather_regions": list(WEATHER_REGIONS.keys()),
+            "weather_provinces": {p: list(cities.keys()) for p, cities in WEATHER_PROVINCES.items()},
         }
     finally:
         conn.close()
@@ -425,7 +553,8 @@ def update_settings():
             "grade_class",
             "teacher_name",
             "welcome_msg",
-            "weather_region",
+            "weather_province",
+            "weather_city",
             "neis_office_code",
             "neis_school_code",
             "neis_school_name",
@@ -466,12 +595,25 @@ def create_post():
         if not check_admin(conn, admin_pw):
             return jsonify({"ok": False, "error": "관리자 비밀번호가 맞지 않습니다."}), 403
 
-        category = str(data.get("category", "")).strip()
-        if category not in ("", "조회", "종례", "안내", "중요"):
-            category = ""
-        audience = str(data.get("audience", "전체")).strip()
-        if audience not in ("전체", "학생", "학부모"):
-            audience = "전체"
+        raw_cat = data.get("category", "")
+        if isinstance(raw_cat, list):
+            cats = [str(c).strip() for c in raw_cat if str(c).strip() in ("조회", "종례", "안내", "중요")]
+        else:
+            cats = [c.strip() for c in str(raw_cat).split(",") if c.strip() in ("조회", "종례", "안내", "중요")]
+        category = ",".join(dict.fromkeys(cats))
+
+        raw_aud = data.get("audience", "전체")
+        if isinstance(raw_aud, list):
+            auds = [str(a).strip() for a in raw_aud if str(a).strip() in ("학생", "학부모")]
+        else:
+            s_aud = str(raw_aud).strip()
+            if s_aud == "전체":
+                auds = ["학생", "학부모"]
+            else:
+                auds = [a.strip() for a in s_aud.split(",") if a.strip() in ("학생", "학부모")]
+        if not auds:
+            auds = ["학생", "학부모"]
+        audience = ",".join(dict.fromkeys(auds))
         title = str(data.get("title", "")).strip()
         content = str(data.get("content", "")).strip()
         if not title:
@@ -519,12 +661,25 @@ def update_post(post_id):
         if not row:
             return jsonify({"ok": False, "error": "게시글을 찾을 수 없습니다."}), 404
 
-        category = str(data.get("category", "")).strip()
-        if category not in ("", "조회", "종례", "안내", "중요"):
-            category = ""
-        audience = str(data.get("audience", "전체")).strip()
-        if audience not in ("전체", "학생", "학부모"):
-            audience = "전체"
+        raw_cat = data.get("category", "")
+        if isinstance(raw_cat, list):
+            cats = [str(c).strip() for c in raw_cat if str(c).strip() in ("조회", "종례", "안내", "중요")]
+        else:
+            cats = [c.strip() for c in str(raw_cat).split(",") if c.strip() in ("조회", "종례", "안내", "중요")]
+        category = ",".join(dict.fromkeys(cats))
+
+        raw_aud = data.get("audience", "전체")
+        if isinstance(raw_aud, list):
+            auds = [str(a).strip() for a in raw_aud if str(a).strip() in ("학생", "학부모")]
+        else:
+            s_aud = str(raw_aud).strip()
+            if s_aud == "전체":
+                auds = ["학생", "학부모"]
+            else:
+                auds = [a.strip() for a in s_aud.split(",") if a.strip() in ("학생", "학부모")]
+        if not auds:
+            auds = ["학생", "학부모"]
+        audience = ",".join(dict.fromkeys(auds))
         title = str(data.get("title", "")).strip()
         content = str(data.get("content", "")).strip()
         if not title:
@@ -1001,23 +1156,34 @@ def _wmo_info(code):
 @app.get("/api/weather")
 def get_weather():
     init_db()
-    region = request.args.get("region", "").strip()
-    if not region:
+    province = request.args.get("province", "").strip()
+    city = request.args.get("city", "").strip()
+    if not province or not city:
         conn = get_db()
         try:
-            row = conn.execute("SELECT value FROM settings WHERE key = 'weather_region'").fetchone()
-            region = row["value"] if row else "서울"
+            rows = conn.execute(
+                "SELECT key, value FROM settings WHERE key IN ('weather_province', 'weather_city')"
+            ).fetchall()
+            s = {r["key"]: r["value"] for r in rows}
+            if not province:
+                province = s.get("weather_province", "서울특별시")
+            if not city:
+                city = s.get("weather_city", "")
         finally:
             conn.close()
-    if region not in WEATHER_REGIONS:
-        region = "서울"
+    if province not in WEATHER_PROVINCES:
+        province = "서울특별시"
+    cities = WEATHER_PROVINCES[province]
+    if city not in cities:
+        city = next(iter(cities.keys()))
 
+    cache_key = f"{province}:{city}"
     now_ts = time.time()
-    cached = _weather_cache.get(region)
+    cached = _weather_cache.get(cache_key)
     if cached and now_ts - cached["ts"] < 900:
         return jsonify(cached["data"])
 
-    lat, lon = WEATHER_REGIONS[region]
+    lat, lon = cities[city]
     url = (
         f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
         "&current=temperature_2m,relative_humidity_2m,weather_code"
@@ -1034,7 +1200,9 @@ def get_weather():
         label, icon = _wmo_info(code)
         result = {
             "ok": True,
-            "region": region,
+            "province": province,
+            "city": city,
+            "region": f"{province} {city}",
             "temp": round(float(cur.get("temperature_2m", 0)), 1),
             "humidity": cur.get("relative_humidity_2m"),
             "max_temp": round(float((daily.get("temperature_2m_max") or [0])[0]), 1),
@@ -1042,10 +1210,10 @@ def get_weather():
             "label": label,
             "icon": icon,
         }
-        _weather_cache[region] = {"ts": now_ts, "data": result}
+        _weather_cache[cache_key] = {"ts": now_ts, "data": result}
         return jsonify(result)
     except Exception:
-        return jsonify({"ok": False, "region": region, "error": "날씨 정보를 불러오지 못했습니다."})
+        return jsonify({"ok": False, "province": province, "city": city, "error": "날씨 정보를 불러오지 못했습니다."})
 
 
 # --- NEIS School Search & Meals ---

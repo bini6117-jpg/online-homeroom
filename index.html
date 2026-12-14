@@ -305,9 +305,9 @@
 
   .cal-day {
     position: relative;
-    padding: 6px 2px 8px;
+    padding: 4px 2px;
     border-radius: 9px;
-    font-size: 0.82rem;
+    font-size: 0.8rem;
     font-weight: 600;
     cursor: pointer;
     border: 1.5px solid transparent;
@@ -316,8 +316,9 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
-    min-height: 36px;
+    justify-content: flex-start;
+    min-height: 46px;
+    overflow: hidden;
   }
   .cal-day:hover { background: var(--surface-soft); }
   .cal-day.other-month { color: #cbd5e1; }
@@ -333,23 +334,35 @@
     color: #ffffff !important;
     border-color: var(--primary);
   }
-  .cal-dots {
+  .cal-tags {
     display: flex;
+    flex-direction: column;
     gap: 2px;
     margin-top: 2px;
-    height: 5px;
+    width: 100%;
+    align-items: center;
   }
-  .cal-dot {
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: #3b82f6;
+  .cal-tag {
+    font-size: 0.65rem;
+    font-weight: 800;
+    line-height: 1.15;
+    padding: 1px 4px;
+    border-radius: 4px;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    background: #dbeafe;
+    color: #1d4ed8;
   }
-  .cal-day.selected .cal-dot { background: #ffffff !important; }
-  .dot-red { background: #ef4444; }
-  .dot-green { background: #10b981; }
-  .dot-amber { background: #f59e0b; }
-  .dot-purple { background: #8b5cf6; }
+  .cal-tag.tag-red { background: #fee2e2; color: #b91c1c; }
+  .cal-tag.tag-green { background: #d1fae5; color: #065f46; }
+  .cal-tag.tag-amber { background: #fef3c7; color: #b45309; }
+  .cal-tag.tag-purple { background: #ede9fe; color: #6d28d9; }
+  .cal-day.selected .cal-tag {
+    background: rgba(255, 255, 255, 0.25) !important;
+    color: #ffffff !important;
+  }
 
   .cal-events-box {
     margin-top: 12px;
@@ -1112,9 +1125,12 @@
 
       <!-- 2. 지역 날씨 -->
       <section class="side-card">
-        <div class="side-card-head">
+        <div class="side-card-head" style="flex-wrap:wrap;">
           <h2 class="side-card-title">🌤️ 우리 지역 날씨</h2>
-          <select id="weatherRegionSelect" style="width:auto; padding:4px 8px; font-size:0.78rem;"></select>
+        </div>
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px; margin-bottom:10px;">
+          <select id="weatherProvinceSelect" style="padding:6px 8px; font-size:0.8rem;"></select>
+          <select id="weatherCitySelect" style="padding:6px 8px; font-size:0.8rem;"></select>
         </div>
         <div id="weatherBox">
           <div class="hint-text">날씨를 불러오는 중...</div>
@@ -1189,8 +1205,11 @@
       <input type="text" id="setWelcomeMsg" placeholder="우리 반 공지사항과 안내사항을 확인하는 공간입니다.">
     </div>
     <div class="field">
-      <label for="setWeatherRegion">기본 날씨 지역</label>
-      <select id="setWeatherRegion"></select>
+      <label>기본 날씨 지역 (도 / 시 선택)</label>
+      <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
+        <select id="setWeatherProvince"></select>
+        <select id="setWeatherCity"></select>
+      </div>
     </div>
     <div class="field">
       <label>급식 기본 학교 설정</label>
@@ -1216,17 +1235,15 @@
   <div class="modal">
     <h2 id="postModalTitle">➕ 새 공지 작성</h2>
     <div class="field">
-      <label>공지 대상 선택</label>
+      <label>공지 대상 선택 (복수 선택 가능)</label>
       <div class="cat-pill-group" id="audPillGroup">
-        <button type="button" class="cat-pill active" data-aud="전체">👥 전체 (학생·학부모)</button>
-        <button type="button" class="cat-pill" data-aud="학생">🎓 학생용</button>
-        <button type="button" class="cat-pill" data-aud="학부모">👪 학부모용</button>
+        <button type="button" class="cat-pill active" data-aud="학생">🎓 학생</button>
+        <button type="button" class="cat-pill active" data-aud="학부모">👪 학부모</button>
       </div>
     </div>
     <div class="field">
-      <label>제목 말머리 선택</label>
+      <label>제목 말머리 선택 (복수 선택 가능)</label>
       <div class="cat-pill-group" id="catPillGroup">
-        <button type="button" class="cat-pill active" data-cat="">선택 안 함</button>
         <button type="button" class="cat-pill" data-cat="조회">조회</button>
         <button type="button" class="cat-pill" data-cat="종례">종례</button>
         <button type="button" class="cat-pill" data-cat="안내">안내</button>
@@ -1408,8 +1425,8 @@
   let revealingCommentId = null;
   let revealedComments = {}; // commentId -> decrypted text for current viewer
   let expandedCompletedPosts = {}; // postId -> true
-  let selectedCategory = "";
-  let selectedAudience = "전체";
+  let selectedCategories = [];
+  let selectedAudiences = ["학생", "학부모"];
   let activeAudFilter = "ALL";
   let secretModeByPost = {}; // postId -> boolean
 
@@ -1431,7 +1448,8 @@
   let selectedCalDate = fmtDate(todayKst);
 
   // Weather & Meal state
-  let weatherOverrideRegion = "";
+  let weatherOverrideProvince = "";
+  let weatherOverrideCity = "";
   let mealDate = fmtDate(todayKst);
   let mealOverrideSchool = null; // { office_code, school_code, school_name }
   let pendingSchoolForSettings = null;
@@ -1636,15 +1654,18 @@
       num.textContent = cur.getDate();
       btn.appendChild(num);
 
-      const dots = document.createElement("div");
-      dots.className = "cal-dots";
+      const tags = document.createElement("div");
+      tags.className = "cal-tags";
       const dayEvents = eventsByDate[curStr] || [];
-      dayEvents.slice(0, 3).forEach((ev) => {
-        const dot = document.createElement("span");
-        dot.className = `cal-dot dot-${ev.color || "blue"}`;
-        dots.appendChild(dot);
+      dayEvents.slice(0, 2).forEach((ev) => {
+        const tag = document.createElement("span");
+        tag.className = `cal-tag tag-${ev.color || "blue"}`;
+        const shortTxt = String(ev.title || "").replace(/\s+/g, "").slice(0, 2) || "일정";
+        tag.textContent = shortTxt;
+        tag.title = ev.title;
+        tags.appendChild(tag);
       });
-      btn.appendChild(dots);
+      btn.appendChild(tags);
 
       btn.onclick = () => {
         selectedCalDate = curStr;
@@ -1742,26 +1763,54 @@
   };
 
   // --- Weather ---
-  function renderWeatherRegionOptions() {
-    const regions = state.weather_regions || ["서울"];
-    const cur = weatherOverrideRegion || (state.settings && state.settings.weather_region) || "서울";
-    const sel = $("weatherRegionSelect");
-    if (sel.options.length !== regions.length) {
-      sel.innerHTML = regions.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join("");
-    }
-    sel.value = cur;
+  function getWeatherProvincesMap() {
+    return state.weather_provinces || { "서울특별시": ["서울 전체(중구)"] };
   }
 
-  $("weatherRegionSelect").onchange = () => {
-    weatherOverrideRegion = $("weatherRegionSelect").value;
+  function fillCitySelect(provinceSel, citySel, selectedProv, selectedCity) {
+    const map = getWeatherProvincesMap();
+    const provs = Object.keys(map);
+    const prov = map[selectedProv] ? selectedProv : provs[0];
+    if (provinceSel.options.length !== provs.length) {
+      provinceSel.innerHTML = provs.map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join("");
+    }
+    provinceSel.value = prov;
+    const cities = map[prov] || [];
+    citySel.innerHTML = cities.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+    citySel.value = cities.includes(selectedCity) ? selectedCity : (cities[0] || "");
+  }
+
+  function renderWeatherRegionOptions() {
+    const s = state.settings || {};
+    const prov = weatherOverrideProvince || s.weather_province || "서울특별시";
+    const city = weatherOverrideCity || s.weather_city || "";
+    fillCitySelect($("weatherProvinceSelect"), $("weatherCitySelect"), prov, city);
+  }
+
+  $("weatherProvinceSelect").onchange = () => {
+    weatherOverrideProvince = $("weatherProvinceSelect").value;
+    const cities = getWeatherProvincesMap()[weatherOverrideProvince] || [];
+    weatherOverrideCity = cities[0] || "";
+    fillCitySelect($("weatherProvinceSelect"), $("weatherCitySelect"), weatherOverrideProvince, weatherOverrideCity);
+    loadWeather();
+  };
+
+  $("weatherCitySelect").onchange = () => {
+    weatherOverrideProvince = $("weatherProvinceSelect").value;
+    weatherOverrideCity = $("weatherCitySelect").value;
     loadWeather();
   };
 
   async function loadWeather() {
-    const region = weatherOverrideRegion || (state.settings && state.settings.weather_region) || "";
+    const s = state.settings || {};
+    const prov = weatherOverrideProvince || s.weather_province || "";
+    const city = weatherOverrideCity || s.weather_city || "";
     const box = $("weatherBox");
     try {
-      const q = region ? `?region=${encodeURIComponent(region)}` : "";
+      const params = new URLSearchParams();
+      if (prov) params.set("province", prov);
+      if (city) params.set("city", city);
+      const q = params.toString() ? `?${params.toString()}` : "";
       const res = await fetch(`api/weather${q}`);
       const d = await res.json();
       if (!d.ok) {
@@ -1774,7 +1823,7 @@
             <span class="weather-icon">${d.icon}</span>
             <div>
               <div class="weather-temp">${d.temp}°C</div>
-              <div class="weather-label">${escapeHtml(d.region)} · ${escapeHtml(d.label)}</div>
+              <div class="weather-label">${escapeHtml(d.city || d.region)} · ${escapeHtml(d.label)}</div>
             </div>
           </div>
           <div class="weather-meta">
@@ -1946,13 +1995,23 @@
   });
 
   // --- Posts ---
+  function parseAudiences(raw) {
+    if (!raw || raw === "전체") return ["학생", "학부모"];
+    const arr = String(raw).split(",").map((s) => s.trim()).filter((s) => s === "학생" || s === "학부모");
+    return arr.length ? arr : ["학생", "학부모"];
+  }
+  function parseCategories(raw) {
+    if (!raw) return [];
+    return String(raw).split(",").map((s) => s.trim()).filter((s) => ["조회", "종례", "안내", "중요"].includes(s));
+  }
+
   function renderPosts() {
     const root = $("postsRoot");
     root.innerHTML = "";
     const allPosts = state.posts || [];
     const posts = activeAudFilter === "ALL"
       ? allPosts
-      : allPosts.filter((p) => (p.audience || "전체") === activeAudFilter || (p.audience || "전체") === "전체");
+      : allPosts.filter((p) => parseAudiences(p.audience).includes(activeAudFilter));
     if (!posts.length) {
       root.innerHTML = `<div class="empty-state">해당하는 공지사항이 아직 없습니다.</div>`;
       return;
@@ -1999,17 +2058,19 @@
 
     const badges = document.createElement("div");
     badges.className = "post-badges";
-    const aud = p.audience || "전체";
-    const audBadge = document.createElement("span");
-    audBadge.className = `aud-badge aud-${aud}`;
-    audBadge.textContent = aud === "학생" ? "🎓 학생" : aud === "학부모" ? "👪 학부모" : "👥 전체";
-    badges.appendChild(audBadge);
-    if (p.category) {
+    const audList = parseAudiences(p.audience);
+    audList.forEach((aud) => {
+      const audBadge = document.createElement("span");
+      audBadge.className = `aud-badge aud-${aud}`;
+      audBadge.textContent = aud === "학생" ? "🎓 학생" : "👪 학부모";
+      badges.appendChild(audBadge);
+    });
+    parseCategories(p.category).forEach((cat) => {
       const cb = document.createElement("span");
-      cb.className = `cat-badge cat-${p.category}`;
-      cb.textContent = p.category;
+      cb.className = `cat-badge cat-${cat}`;
+      cb.textContent = cat;
       badges.appendChild(cb);
-    }
+    });
     if (p.is_pinned) {
       const pb = document.createElement("span");
       pb.className = "pin-badge";
@@ -2350,6 +2411,11 @@
   };
 
   // --- Settings Modal ---
+  $("setWeatherProvince").onchange = () => {
+    const prov = $("setWeatherProvince").value;
+    fillCitySelect($("setWeatherProvince"), $("setWeatherCity"), prov, "");
+  };
+
   $("editSettingsBtn").onclick = () => {
     const s = state.settings || {};
     $("setSchoolName").value = s.school_name || "";
@@ -2357,9 +2423,7 @@
     $("setTeacherName").value = s.teacher_name || "";
     $("setWelcomeMsg").value = s.welcome_msg || "";
     $("setNewPw").value = "";
-    const regions = state.weather_regions || ["서울"];
-    $("setWeatherRegion").innerHTML = regions.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join("");
-    $("setWeatherRegion").value = s.weather_region || "서울";
+    fillCitySelect($("setWeatherProvince"), $("setWeatherCity"), s.weather_province || "서울특별시", s.weather_city || "");
     pendingSchoolForSettings = s.neis_school_code ? {
       office_code: s.neis_office_code,
       school_code: s.neis_school_code,
@@ -2379,7 +2443,8 @@
       grade_class: $("setGradeClass").value,
       teacher_name: $("setTeacherName").value,
       welcome_msg: $("setWelcomeMsg").value,
-      weather_region: $("setWeatherRegion").value,
+      weather_province: $("setWeatherProvince").value,
+      weather_city: $("setWeatherCity").value,
       new_admin_pw: newPw,
     };
     if (pendingSchoolForSettings) {
@@ -2395,7 +2460,8 @@
         body: JSON.stringify(payload),
       });
       if (newPw) adminPw = newPw;
-      weatherOverrideRegion = "";
+      weatherOverrideProvince = "";
+      weatherOverrideCity = "";
       mealOverrideSchool = null;
       state = res.state;
       $("settingsModal").classList.remove("open");
@@ -2410,24 +2476,42 @@
   };
 
   // --- Post Modal ---
-  function setSelectedAudience(aud) {
-    selectedAudience = aud || "전체";
+  function syncAudPills() {
     document.querySelectorAll("#audPillGroup .cat-pill").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.aud === selectedAudience);
+      btn.classList.toggle("active", selectedAudiences.includes(btn.dataset.aud));
     });
   }
   document.querySelectorAll("#audPillGroup .cat-pill").forEach((btn) => {
-    btn.onclick = () => setSelectedAudience(btn.dataset.aud);
+    btn.onclick = () => {
+      const aud = btn.dataset.aud;
+      if (selectedAudiences.includes(aud)) {
+        if (selectedAudiences.length > 1) {
+          selectedAudiences = selectedAudiences.filter((a) => a !== aud);
+        } else {
+          showToast("최소 1개 이상의 대상을 선택해 주세요.");
+        }
+      } else {
+        selectedAudiences = [...selectedAudiences, aud];
+      }
+      syncAudPills();
+    };
   });
 
-  function setSelectedCategory(cat) {
-    selectedCategory = cat || "";
+  function syncCatPills() {
     document.querySelectorAll("#catPillGroup .cat-pill").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.cat === selectedCategory);
+      btn.classList.toggle("active", selectedCategories.includes(btn.dataset.cat));
     });
   }
   document.querySelectorAll("#catPillGroup .cat-pill").forEach((btn) => {
-    btn.onclick = () => setSelectedCategory(btn.dataset.cat);
+    btn.onclick = () => {
+      const cat = btn.dataset.cat;
+      if (selectedCategories.includes(cat)) {
+        selectedCategories = selectedCategories.filter((c) => c !== cat);
+      } else {
+        selectedCategories = [...selectedCategories, cat];
+      }
+      syncCatPills();
+    };
   });
 
   $("toggleInlineLinkBtn").onclick = () => {
@@ -2472,8 +2556,10 @@
   function openPostModal(post) {
     editingPostId = post ? post.id : null;
     $("postModalTitle").textContent = post ? "✏️ 공지 수정" : "➕ 새 공지 작성";
-    setSelectedAudience(post ? post.audience : "전체");
-    setSelectedCategory(post ? post.category : "");
+    selectedAudiences = post ? parseAudiences(post.audience) : ["학생", "학부모"];
+    selectedCategories = post ? parseCategories(post.category) : [];
+    syncAudPills();
+    syncCatPills();
     $("postTitleInput").value = post ? post.title : "";
     $("postContentInput").value = post ? post.content : "";
     $("postPinInput").checked = post ? !!post.is_pinned : false;
@@ -2572,14 +2658,14 @@
         const res = await apiFetch(`api/posts/${editingPostId}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ admin_pw: adminPw, category: selectedCategory, audience: selectedAudience, title, content, is_pinned, links }),
+          body: JSON.stringify({ admin_pw: adminPw, category: selectedCategories, audience: selectedAudiences, title, content, is_pinned, links }),
         });
         state = res.state;
       } else {
         const res = await apiFetch("api/posts", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ admin_pw: adminPw, category: selectedCategory, audience: selectedAudience, title, content, is_pinned, links }),
+          body: JSON.stringify({ admin_pw: adminPw, category: selectedCategories, audience: selectedAudiences, title, content, is_pinned, links }),
         });
         state = res.state;
         postId = res.post_id;
