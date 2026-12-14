@@ -94,6 +94,7 @@ def init_db():
             CREATE TABLE IF NOT EXISTS posts (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 category TEXT NOT NULL DEFAULT '',
+                audience TEXT NOT NULL DEFAULT '전체',
                 title TEXT NOT NULL,
                 content TEXT NOT NULL,
                 is_pinned INTEGER NOT NULL DEFAULT 0,
@@ -152,6 +153,8 @@ def init_db():
         post_cols = {r["name"] for r in conn.execute("PRAGMA table_info(posts)").fetchall()}
         if "category" not in post_cols:
             conn.execute("ALTER TABLE posts ADD COLUMN category TEXT NOT NULL DEFAULT ''")
+        if "audience" not in post_cols:
+            conn.execute("ALTER TABLE posts ADD COLUMN audience TEXT NOT NULL DEFAULT '전체'")
         if "is_completed" not in post_cols:
             conn.execute("ALTER TABLE posts ADD COLUMN is_completed INTEGER NOT NULL DEFAULT 0")
 
@@ -313,6 +316,7 @@ def build_state(admin_pw=None):
                 {
                     "id": p["id"],
                     "category": p["category"] or "",
+                    "audience": p["audience"] or "전체",
                     "title": p["title"],
                     "content": p["content"],
                     "is_pinned": bool(p["is_pinned"]),
@@ -465,6 +469,9 @@ def create_post():
         category = str(data.get("category", "")).strip()
         if category not in ("", "조회", "종례", "안내", "중요"):
             category = ""
+        audience = str(data.get("audience", "전체")).strip()
+        if audience not in ("전체", "학생", "학부모"):
+            audience = "전체"
         title = str(data.get("title", "")).strip()
         content = str(data.get("content", "")).strip()
         if not title:
@@ -485,10 +492,10 @@ def create_post():
         ts = now_kst()
         cur = conn.execute(
             """
-            INSERT INTO posts (category, title, content, is_pinned, is_completed, links_json, created_at, updated_at, is_edited)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+            INSERT INTO posts (category, audience, title, content, is_pinned, is_completed, links_json, created_at, updated_at, is_edited)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
             """,
-            (category, title, content, is_pinned, is_completed, json.dumps(clean_links, ensure_ascii=False), ts, ts),
+            (category, audience, title, content, is_pinned, is_completed, json.dumps(clean_links, ensure_ascii=False), ts, ts),
         )
         post_id = cur.lastrowid
         bump_revision(conn)
@@ -515,6 +522,9 @@ def update_post(post_id):
         category = str(data.get("category", "")).strip()
         if category not in ("", "조회", "종례", "안내", "중요"):
             category = ""
+        audience = str(data.get("audience", "전체")).strip()
+        if audience not in ("전체", "학생", "학부모"):
+            audience = "전체"
         title = str(data.get("title", "")).strip()
         content = str(data.get("content", "")).strip()
         if not title:
@@ -536,10 +546,10 @@ def update_post(post_id):
         conn.execute(
             """
             UPDATE posts
-            SET category = ?, title = ?, content = ?, is_pinned = ?, is_completed = ?, links_json = ?, updated_at = ?, is_edited = 1
+            SET category = ?, audience = ?, title = ?, content = ?, is_pinned = ?, is_completed = ?, links_json = ?, updated_at = ?, is_edited = 1
             WHERE id = ?
             """,
-            (category, title, content, is_pinned, is_completed, json.dumps(clean_links, ensure_ascii=False), ts, post_id),
+            (category, audience, title, content, is_pinned, is_completed, json.dumps(clean_links, ensure_ascii=False), ts, post_id),
         )
         bump_revision(conn)
         conn.commit()

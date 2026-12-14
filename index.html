@@ -560,6 +560,41 @@
   .cat-안내 { background: #d1fae5; color: #065f46; }
   .cat-중요 { background: #fee2e2; color: #b91c1c; }
 
+  .aud-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 0.74rem;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 6px;
+  }
+  .aud-전체 { background: #f1f5f9; color: #475569; }
+  .aud-학생 { background: #ccfbf1; color: #0f766e; }
+  .aud-학부모 { background: #ffe4e6; color: #be123c; }
+
+  .aud-filter-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+  .aud-filter-btn {
+    padding: 6px 13px;
+    border-radius: 999px;
+    font-size: 0.83rem;
+    font-weight: 700;
+    background: var(--surface);
+    color: var(--text-muted);
+    border: 1.5px solid var(--border);
+  }
+  .aud-filter-btn.active {
+    background: var(--primary);
+    color: #ffffff;
+    border-color: var(--primary);
+  }
+
   .pin-badge {
     display: inline-flex;
     align-items: center;
@@ -1106,6 +1141,11 @@
 
     <!-- Right Main: Notices -->
     <section class="main-col">
+      <div class="aud-filter-bar" id="audFilterBar">
+        <button type="button" class="aud-filter-btn active" data-aud="ALL">📋 전체 공지</button>
+        <button type="button" class="aud-filter-btn" data-aud="학생">🎓 학생 공지</button>
+        <button type="button" class="aud-filter-btn" data-aud="학부모">👪 학부모 공지</button>
+      </div>
       <div id="postsRoot"></div>
     </section>
   </div>
@@ -1175,6 +1215,14 @@
 <div class="modal-backdrop" id="postModal">
   <div class="modal">
     <h2 id="postModalTitle">➕ 새 공지 작성</h2>
+    <div class="field">
+      <label>공지 대상 선택</label>
+      <div class="cat-pill-group" id="audPillGroup">
+        <button type="button" class="cat-pill active" data-aud="전체">👥 전체 (학생·학부모)</button>
+        <button type="button" class="cat-pill" data-aud="학생">🎓 학생용</button>
+        <button type="button" class="cat-pill" data-aud="학부모">👪 학부모용</button>
+      </div>
+    </div>
     <div class="field">
       <label>제목 말머리 선택</label>
       <div class="cat-pill-group" id="catPillGroup">
@@ -1361,6 +1409,8 @@
   let revealedComments = {}; // commentId -> decrypted text for current viewer
   let expandedCompletedPosts = {}; // postId -> true
   let selectedCategory = "";
+  let selectedAudience = "전체";
+  let activeAudFilter = "ALL";
   let secretModeByPost = {}; // postId -> boolean
 
   // Calendar state (KST today)
@@ -1884,13 +1934,27 @@
     if (e.key === "Enter") doSchoolSearch();
   });
 
+  // --- Audience Filter ---
+  document.querySelectorAll("#audFilterBar .aud-filter-btn").forEach((btn) => {
+    btn.onclick = () => {
+      activeAudFilter = btn.dataset.aud;
+      document.querySelectorAll("#audFilterBar .aud-filter-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.aud === activeAudFilter);
+      });
+      renderPosts();
+    };
+  });
+
   // --- Posts ---
   function renderPosts() {
     const root = $("postsRoot");
     root.innerHTML = "";
-    const posts = state.posts || [];
+    const allPosts = state.posts || [];
+    const posts = activeAudFilter === "ALL"
+      ? allPosts
+      : allPosts.filter((p) => (p.audience || "전체") === activeAudFilter || (p.audience || "전체") === "전체");
     if (!posts.length) {
-      root.innerHTML = `<div class="empty-state">등록된 공지사항이 아직 없습니다.</div>`;
+      root.innerHTML = `<div class="empty-state">해당하는 공지사항이 아직 없습니다.</div>`;
       return;
     }
 
@@ -1935,6 +1999,11 @@
 
     const badges = document.createElement("div");
     badges.className = "post-badges";
+    const aud = p.audience || "전체";
+    const audBadge = document.createElement("span");
+    audBadge.className = `aud-badge aud-${aud}`;
+    audBadge.textContent = aud === "학생" ? "🎓 학생" : aud === "학부모" ? "👪 학부모" : "👥 전체";
+    badges.appendChild(audBadge);
     if (p.category) {
       const cb = document.createElement("span");
       cb.className = `cat-badge cat-${p.category}`;
@@ -2341,6 +2410,16 @@
   };
 
   // --- Post Modal ---
+  function setSelectedAudience(aud) {
+    selectedAudience = aud || "전체";
+    document.querySelectorAll("#audPillGroup .cat-pill").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.aud === selectedAudience);
+    });
+  }
+  document.querySelectorAll("#audPillGroup .cat-pill").forEach((btn) => {
+    btn.onclick = () => setSelectedAudience(btn.dataset.aud);
+  });
+
   function setSelectedCategory(cat) {
     selectedCategory = cat || "";
     document.querySelectorAll("#catPillGroup .cat-pill").forEach((btn) => {
@@ -2393,6 +2472,7 @@
   function openPostModal(post) {
     editingPostId = post ? post.id : null;
     $("postModalTitle").textContent = post ? "✏️ 공지 수정" : "➕ 새 공지 작성";
+    setSelectedAudience(post ? post.audience : "전체");
     setSelectedCategory(post ? post.category : "");
     $("postTitleInput").value = post ? post.title : "";
     $("postContentInput").value = post ? post.content : "";
@@ -2492,14 +2572,14 @@
         const res = await apiFetch(`api/posts/${editingPostId}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ admin_pw: adminPw, category: selectedCategory, title, content, is_pinned, links }),
+          body: JSON.stringify({ admin_pw: adminPw, category: selectedCategory, audience: selectedAudience, title, content, is_pinned, links }),
         });
         state = res.state;
       } else {
         const res = await apiFetch("api/posts", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ admin_pw: adminPw, category: selectedCategory, title, content, is_pinned, links }),
+          body: JSON.stringify({ admin_pw: adminPw, category: selectedCategory, audience: selectedAudience, title, content, is_pinned, links }),
         });
         state = res.state;
         postId = res.post_id;
