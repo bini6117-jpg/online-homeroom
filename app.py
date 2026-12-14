@@ -688,13 +688,16 @@ def delete_comment(comment_id):
     return jsonify({"ok": True, "state": build_state()})
 
 
-if __name__ == "__main__":
-    @app.get("/")
-    def serve_index():
-        here = os.path.dirname(os.path.abspath(__file__))
-        with open(os.path.join(here, "index.html"), "r", encoding="utf-8") as f:
-            return Response(f.read(), mimetype="text/html")
+@app.get("/")
+def serve_index():
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(here, "index.html"), "r", encoding="utf-8") as f:
+        return Response(f.read(), mimetype="text/html")
 
-    init_db()
+
+init_db()
+
+
+if __name__ == "__main__":
     port = int(os.environ.get("PORT", "5000"))
     app.run(host="0.0.0.0", port=port)
