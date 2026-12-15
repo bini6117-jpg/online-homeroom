@@ -268,6 +268,13 @@ def init_db():
                 color TEXT NOT NULL DEFAULT 'blue',
                 created_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS quick_links (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                url TEXT NOT NULL,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS direct_messages (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 sender_role TEXT NOT NULL DEFAULT '학생',
@@ -541,6 +548,20 @@ def build_state(admin_pw=None):
             for e in cal_rows
         ]
 
+        ql_rows = conn.execute(
+            "SELECT id, title, url, sort_order, created_at FROM quick_links ORDER BY sort_order ASC, id ASC"
+        ).fetchall()
+        quick_links = [
+            {
+                "id": q["id"],
+                "title": q["title"],
+                "url": q["url"],
+                "sort_order": int(q["sort_order"] or 0),
+                "created_at": q["created_at"],
+            }
+            for q in ql_rows
+        ]
+
         direct_messages = []
         chat_rooms = []
         if is_admin:
@@ -588,6 +609,7 @@ def build_state(admin_pw=None):
             "settings": public_settings,
             "posts": posts,
             "calendar_events": calendar_events,
+            "quick_links": quick_links,
             "direct_messages": direct_messages,
             "chat_rooms": chat_rooms,
             "weather_provinces": {p: list(cities.keys()) for p, cities in WEATHER_PROVINCES.items()},
@@ -1281,6 +1303,141 @@ def delete_calendar_event(event_id):
         if not check_admin(conn, admin_pw):
             return jsonify({"ok": False, "error": "관리자 비밀번호가 맞지 않습니다."}), 403
         conn.execute("DELETE FROM calendar_events WHERE id = ?", (event_id,))
+        bump_revision(conn)
+        conn.commit()
+    finally:
+        conn.close()
+    return jsonify({"ok": True, "state": build_state(admin_pw=admin_pw)})
+
+
+# --- 빠로가기 링크 (Quick links) ---
+def normalize_link_url(raw):
+    url = str(raw or "").strip()
+    if not url:
+        return ""
+    if not (url.lower().startswith("http://") or url.lower().startswith("https://")):
+        url = "https://" + url
+    return url[:600]
+
+
+@app.post("/api/quick_links")
+def create_quick_link():
+    init_db()
+    data = request.get_json(silent=True) or {}
+    admin_pw = str(data.get("admin_pw", "")).strip()
+    conn = get_db()
+    try:
+        if not check_admin(conn, admin_pw):
+            return jsonify({"ok": False, "error": "관리자 비밀번호가 맞지 않습니다."}), 403
+
+        title = str(data.get("title", "")).strip()
+        url = normalize_link_url(data.get("url", ""))
+        if not title:
+            return jsonify({"ok": False, "error": "바로가기 이름을 입력해 주세요."}), 400
+        if not url:
+            return jsonify({"ok": False, "error": "주소(URL)를 입력해 주세요."}), 400
+
+        count_row = conn.execute("SELECT COUNT(*) AS c FROM quick_links").fetchone()
+        if int(count_row["c"] or 0) >= 100:
+            return jsonify({"ok": False, "error": "바로가기는 100개까지 등록할 수 있습니다."}), 400
+
+        order_row = conn.execute("SELECT COALESCE(MAX(sort_order), 0) AS m FROM quick_links").fetchone()
+        next_order = int(order_row["m"] or 0) + 1
+        conn.execute(
+            "INSERT INTO quick_links (title, url, sort_order, created_at) VALUES (?, ?, ?, ?)",
+            (title[:40], url, next_order, now_kst()),
+        )
+        bump_revision(conn)
+        conn.commit()
+    finally:
+        conn.close()
+    return jsonify({"ok": True, "state": build_state(admin_pw=admin_pw)})
+
+
+@app.put("/api/quick_links/<int:link_id>")
+def update_quick_link(link_id):
+    init_db()
+    data = request.get_json(silent=True) or {}
+    admin_pw = str(data.get("admin_pw", "")).strip()
+    conn = get_db()
+    try:
+        if not check_admin(conn, admin_pw):
+            return jsonify({"ok": False, "error": "관리자 비밀번호가 맞지 않습니다."}), 403
+
+        row = conn.execute("SELECT id FROM quick_links WHERE id = ?", (link_id,)).fetchone()
+        if not row:
+            return jsonify({"ok": False, "error": "바로가기를 찾을 수 없습니다."}), 404
+
+        title = str(data.get("title", "")).strip()
+        url = normalize_link_url(data.get("url", ""))
+        if not title:
+            return jsonify({"ok": False, "error": "바로가기 이름을 입력해 주세요."}), 400
+        if not url:
+            return jsonify({"ok": False, "error": "주소(URL)를 입력해 주세요."}), 400
+
+        conn.execute(
+            "UPDATE quick_links SET title = ?, url = ? WHERE id = ?",
+            (title[:40], url, link_id),
+        )
+        bump_revision(conn)
+        conn.commit()
+    finally:
+        conn.close()
+    return jsonify({"ok": True, "state": build_state(admin_pw=admin_pw)})
+
+
+@app.post("/api/quick_links/<int:link_id>/move")
+def move_quick_link(link_id):
+    init_db()
+    data = request.get_json(silent=True) or {}
+    admin_pw = str(data.get("admin_pw", "")).strip()
+    direction = str(data.get("direction", "")).strip()
+    if direction not in ("up", "down"):
+        return jsonify({"ok": False, "error": "이동 방향이 올바르지 않습니다."}), 400
+    conn = get_db()
+    try:
+        if not check_admin(conn, admin_pw):
+            return jsonify({"ok": False, "error": "관리자 비밀번호가 맞지 않습니다."}), 403
+
+        rows = conn.execute(
+            "SELECT id FROM quick_links ORDER BY sort_order ASC, id ASC"
+        ).fetchall()
+        ids = [r["id"] for r in rows]
+        if link_id not in ids:
+            return jsonify({"ok": False, "error": "바로가기를 찾을 수 없습니다."}), 404
+
+        # Normalize sort_order first so links with equal values still move correctly
+        for idx, rid in enumerate(ids):
+            conn.execute(
+                "UPDATE quick_links SET sort_order = ? WHERE id = ?", (idx + 1, rid)
+            )
+
+        pos = ids.index(link_id)
+        swap_pos = pos - 1 if direction == "up" else pos + 1
+        if 0 <= swap_pos < len(ids):
+            conn.execute(
+                "UPDATE quick_links SET sort_order = ? WHERE id = ?", (swap_pos + 1, ids[pos])
+            )
+            conn.execute(
+                "UPDATE quick_links SET sort_order = ? WHERE id = ?", (pos + 1, ids[swap_pos])
+            )
+        bump_revision(conn)
+        conn.commit()
+    finally:
+        conn.close()
+    return jsonify({"ok": True, "state": build_state(admin_pw=admin_pw)})
+
+
+@app.delete("/api/quick_links/<int:link_id>")
+def delete_quick_link(link_id):
+    init_db()
+    data = request.get_json(silent=True) or {}
+    admin_pw = str(data.get("admin_pw", "")).strip()
+    conn = get_db()
+    try:
+        if not check_admin(conn, admin_pw):
+            return jsonify({"ok": False, "error": "관리자 비밀번호가 맞지 않습니다."}), 403
+        conn.execute("DELETE FROM quick_links WHERE id = ?", (link_id,))
         bump_revision(conn)
         conn.commit()
     finally:
