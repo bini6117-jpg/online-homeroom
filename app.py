@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import hmac
 import json
 import math
 import os
@@ -16,6 +17,82 @@ app = Flask(__name__)
 
 KST = timezone(timedelta(hours=9))
 CHUNK_SIZE = 100 * 1024  # 100 KB raw bytes per chunk (safe under 192 KB limit)
+ADMIN_TOKEN_TTL = 30 * 24 * 60 * 60  # 관리자 로그인 기억하기: 30일
+
+# 상단 빠른 이동 버튼 5개: 순서와 크기를 관리자 모드에서 조정한다.
+QUICK_NAV_KEYS = ["notices", "quicklinks", "calendar", "weather", "meal"]
+QUICK_NAV_LABELS = {
+    "notices": "📋 공지",
+    "quicklinks": "🔗 바로가기",
+    "calendar": "📅 학사일정",
+    "weather": "🌤️ 날씨",
+    "meal": "🍱 급식",
+}
+QUICK_NAV_TARGETS = {
+    "notices": "sec-notices",
+    "quicklinks": "sec-quicklinks",
+    "calendar": "sec-calendar",
+    "weather": "sec-weather",
+    "meal": "sec-meal",
+}
+QUICK_NAV_SIZES = ["sm", "normal", "lg", "xl"]
+
+
+def default_quick_nav():
+    return [
+        {"key": k, "size": "xl" if k == "notices" else "normal"}
+        for k in QUICK_NAV_KEYS
+    ]
+
+
+def parse_quick_nav(raw, base=None):
+    """저장된(또는 요청으로 들어온) 순서·크기 설정을 항상 5개 항목의 정규화된 목록으로 만든다."""
+    if isinstance(raw, str):
+        try:
+            data = json.loads(raw) if raw else []
+        except Exception:
+            data = []
+    elif isinstance(raw, list):
+        data = raw
+    else:
+        data = []
+    base_map = {}
+    for it in base or []:
+        if isinstance(it, dict) and it.get("key") in QUICK_NAV_KEYS:
+            base_map[it["key"]] = it.get("size")
+    items = []
+    seen = set()
+    for it in data:
+        if not isinstance(it, dict):
+            continue
+        key = str(it.get("key", ""))
+        if key not in QUICK_NAV_KEYS or key in seen:
+            continue
+        size = str(it.get("size", "normal"))
+        if size not in QUICK_NAV_SIZES:
+            size = base_map.get(key) or ("xl" if key == "notices" else "normal")
+        items.append({"key": key, "size": size})
+        seen.add(key)
+    for key in QUICK_NAV_KEYS:
+        if key not in seen:
+            size = base_map.get(key) or ("xl" if key == "notices" else "normal")
+            if size not in QUICK_NAV_SIZES:
+                size = "normal"
+            items.append({"key": key, "size": size})
+    return items
+
+
+def quick_nav_payload(items):
+    """프론트가 바로 그릴 수 있도록 이름·이동 위치까지 붙여서 내려준다."""
+    return [
+        {
+            "key": it["key"],
+            "size": it["size"],
+            "label": QUICK_NAV_LABELS.get(it["key"], it["key"]),
+            "target": QUICK_NAV_TARGETS.get(it["key"], ""),
+        }
+        for it in parse_quick_nav(items)
+    ]
 
 WEATHER_PROVINCES = {
     "서울특별시": {
@@ -199,6 +276,52 @@ def verify_pw(pw, stored):
     return secrets.compare_digest(hash_pw(pw, salt), stored)
 
 
+def _admin_token_key(conn):
+    """토큰 서명 키: 서버 비밀값 + 현재 비밀번호 해시(비밀번호를 바꾸면 기존 토큰이 자동 무효)."""
+    row = conn.execute("SELECT value FROM settings WHERE key = 'admin_pw_hash'").fetchone()
+    pw_hash = row["value"] if row else ""
+    srow = conn.execute("SELECT value FROM settings WHERE key = 'admin_token_secret'").fetchone()
+    secret = srow["value"] if srow else ""
+    if not secret:
+        secret = secrets.token_hex(32)
+        conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES ('admin_token_secret', ?)",
+            (secret,),
+        )
+        conn.commit()
+    return hashlib.sha256((secret + "|" + pw_hash).encode("utf-8")).hexdigest()
+
+
+def make_admin_token(conn):
+    exp = int(time.time()) + ADMIN_TOKEN_TTL
+    msg = f"v1.{exp}"
+    sig = hmac.new(_admin_token_key(conn).encode("utf-8"), msg.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{msg}.{sig}"
+
+
+def verify_admin_token(conn, token):
+    try:
+        ver, exp, sig = str(token).strip().split(".")
+    except (ValueError, AttributeError):
+        return False
+    if ver != "v1":
+        return False
+    try:
+        exp_i = int(exp)
+    except ValueError:
+        return False
+    if exp_i < int(time.time()):
+        return False
+    expected = hmac.new(
+        _admin_token_key(conn).encode("utf-8"), f"{ver}.{exp}".encode("utf-8"), hashlib.sha256
+    ).hexdigest()
+    return secrets.compare_digest(expected, sig)
+
+
+def is_admin_token(value):
+    return isinstance(value, str) and value.strip().startswith("v1.")
+
+
 def get_db():
     db_path = get_db_path()
     os.makedirs(os.path.dirname(db_path), exist_ok=True)
@@ -357,6 +480,7 @@ def init_db():
             "popup_content": "공지부터 누르세요",
             "ql_position": "left_top",
             "ql_size": "normal",
+            "quick_nav": json.dumps(default_quick_nav(), ensure_ascii=False),
         }
         for k, v in extra_defaults.items():
             conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (k, v))
@@ -463,6 +587,8 @@ def build_state(admin_pw=None):
             "popup_content": s.get("popup_content", "공지부터 누르세요"),
             "ql_position": s.get("ql_position", "left_top"),
             "ql_size": s.get("ql_size", "normal"),
+            "quick_nav": quick_nav_payload(parse_quick_nav(s.get("quick_nav", ""))),
+            "is_admin": bool(is_admin),
         }
 
         today_str = datetime.now(KST).strftime("%Y-%m-%d")
@@ -631,6 +757,8 @@ def build_state(admin_pw=None):
 def check_admin(conn, password):
     if not password:
         return False
+    if is_admin_token(password):
+        return verify_admin_token(conn, password)
     row = conn.execute(
         "SELECT value FROM settings WHERE key = 'admin_pw_hash'"
     ).fetchone()
@@ -655,14 +783,33 @@ def get_data():
 def admin_verify():
     init_db()
     data = request.get_json(silent=True) or {}
-    pw = str(data.get("password", ""))
+    pw = str(data.get("password", "")).strip()
+    token_in = str(data.get("token", "")).strip()
+    remember = data.get("remember")
+    if isinstance(remember, str):
+        remember = remember.strip().lower() not in ("0", "false", "off", "no", "")
+    remember = bool(remember)
     conn = get_db()
+    ok = False
+    new_token = ""
     try:
-        ok = check_admin(conn, pw)
+        if token_in:
+            ok = verify_admin_token(conn, token_in)
+            credential = token_in
+        else:
+            ok = check_admin(conn, pw)
+            credential = pw
+        if ok:
+            # 기억하기로 로그인했거나 이미 토큰으로 복원한 경우 만료 기간이 늘어난 토큰을 계속 쓴다.
+            if remember or token_in:
+                new_token = make_admin_token(conn)
     finally:
         conn.close()
     if ok:
-        return jsonify({"ok": True, "state": build_state(admin_pw=pw)})
+        resp = {"ok": True, "state": build_state(admin_pw=credential)}
+        if new_token:
+            resp["token"] = new_token
+        return jsonify(resp)
     return jsonify({"ok": False})
 
 
@@ -735,7 +882,18 @@ def update_settings():
                     (size,),
                 )
 
+        # 상단 빠른 이동 버튼 5개의 순서·크기
+        if "quick_nav" in data:
+            cur = conn.execute("SELECT value FROM settings WHERE key = 'quick_nav'").fetchone()
+            base = parse_quick_nav(cur["value"] if cur else "")
+            items = parse_quick_nav(data.get("quick_nav") or [], base=base)
+            conn.execute(
+                "INSERT OR REPLACE INTO settings (key, value) VALUES ('quick_nav', ?)",
+                (json.dumps(items, ensure_ascii=False),),
+            )
+
         new_pw = str(data.get("new_admin_pw", "")).strip()
+        used_token = is_admin_token(admin_pw)
         if new_pw:
             conn.execute(
                 "INSERT OR REPLACE INTO settings (key, value) VALUES ('admin_pw_hash', ?)",
@@ -748,9 +906,15 @@ def update_settings():
 
         bump_revision(conn)
         conn.commit()
+        # 토큰으로 입장 중이었거나 비밀번호를 바꿨으면 새 토큰을 발급한다(바뀐 해시 기준).
+        new_token = make_admin_token(conn) if (used_token or bool(new_pw)) else ""
+        result_state = build_state(admin_pw=new_pw if new_pw else admin_pw)
     finally:
         conn.close()
-    return jsonify({"ok": True, "state": build_state(admin_pw=admin_pw)})
+    resp = {"ok": True, "state": result_state}
+    if new_token:
+        resp["token"] = new_token
+    return jsonify(resp)
 
 
 @app.post("/api/posts")
