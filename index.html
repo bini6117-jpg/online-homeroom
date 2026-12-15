@@ -1083,6 +1083,7 @@
     border-color: var(--primary);
     box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
   }
+  ::placeholder { color: #94a3b8; opacity: 1; }
   textarea { resize: vertical; min-height: 110px; }
 
   /* Editor toolbar & inline link inserter */
@@ -1391,7 +1392,7 @@
     .completed-bar { flex-wrap: wrap; font-size: 0.78rem; }
     .aud-filter-btn { padding: 8px 13px; font-size: 0.84rem; }
     .attachment-item { align-items: flex-start; padding: 9px 11px; }
-    .attachment-name { white-space: normal; word-break: break-all; font-size: 0.88rem; }
+    .attachment-name { white-space: normal; word-break: keep-all; overflow-wrap: anywhere; font-size: 0.88rem; }
     .attachment-item button { min-height: 34px; }
     .image-preview-box img { max-height: 300px; }
     .links-wrap { gap: 6px; }
@@ -1429,6 +1430,10 @@
     .chat-bubble { font-size: 0.92rem; line-height: 1.5; }
     #chatMsgInput { min-width: 0; }
     #chatAttachBtn, #chatSendBtn { min-height: 42px; flex-shrink: 0; }
+    .chat-input-row { flex-wrap: wrap; }
+    .chat-input-row #chatMsgInput { flex: 1 1 100% !important; order: 1; }
+    .chat-input-row #chatAttachBtn { order: 2; }
+    .chat-input-row #chatSendBtn { order: 3; margin-left: auto; }
     .cat-pill { padding: 8px 12px; }
     .dm-card { padding: 11px; }
     .school-search-item { flex-wrap: wrap; }
@@ -1875,7 +1880,7 @@
     <div id="chatRoomPane" style="display:none;">
       <div id="chatRoomSub" style="font-size:0.82rem; color:var(--text-muted); margin-bottom:8px;"></div>
       <div class="chat-messages-box" id="chatMessagesBox"></div>
-      <div style="display:flex; gap:6px; align-items:center; margin-bottom:6px;">
+      <div class="chat-input-row" style="display:flex; gap:6px; align-items:center; margin-bottom:6px;">
         <input type="file" id="chatFileInput" style="display:none;">
         <button type="button" class="btn-soft btn-sm" id="chatAttachBtn" title="파일 첨부">📎 파일</button>
         <input type="text" id="chatMsgInput" placeholder="부적절한 내용이나 관련 없는 내용은 임의 삭제될 수 있습니다." style="flex:1;">
