@@ -352,6 +352,11 @@ def init_db():
             "neis_school_code": "",
             "neis_school_name": "",
             "neis_school_addr": "",
+            "popup_enabled": "1",
+            "popup_title": "📢 안내",
+            "popup_content": "공지부터 누르세요",
+            "ql_position": "left_top",
+            "ql_size": "normal",
         }
         for k, v in extra_defaults.items():
             conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (k, v))
@@ -453,6 +458,11 @@ def build_state(admin_pw=None):
             "neis_school_code": s.get("neis_school_code", ""),
             "neis_school_name": s.get("neis_school_name", ""),
             "neis_school_addr": s.get("neis_school_addr", ""),
+            "popup_enabled": s.get("popup_enabled", "1") == "1",
+            "popup_title": s.get("popup_title", "📢 안내"),
+            "popup_content": s.get("popup_content", "공지부터 누르세요"),
+            "ql_position": s.get("ql_position", "left_top"),
+            "ql_size": s.get("ql_size", "normal"),
         }
 
         today_str = datetime.now(KST).strftime("%Y-%m-%d")
@@ -683,6 +693,46 @@ def update_settings():
                 conn.execute(
                     "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
                     (field, val),
+                )
+
+        # 접속 안내 팝업 설정
+        if "popup_enabled" in data:
+            raw = data.get("popup_enabled")
+            if isinstance(raw, bool):
+                enabled = "1" if raw else "0"
+            else:
+                enabled = "0" if str(raw).strip().lower() in ("0", "false", "off", "no", "") else "1"
+            conn.execute(
+                "INSERT OR REPLACE INTO settings (key, value) VALUES ('popup_enabled', ?)",
+                (enabled,),
+            )
+        if "popup_title" in data:
+            title = str(data.get("popup_title", "")).strip()[:60]
+            conn.execute(
+                "INSERT OR REPLACE INTO settings (key, value) VALUES ('popup_title', ?)",
+                (title or "📢 안내",),
+            )
+        if "popup_content" in data:
+            content = str(data.get("popup_content", "")).strip()[:1000]
+            conn.execute(
+                "INSERT OR REPLACE INTO settings (key, value) VALUES ('popup_content', ?)",
+                (content or "공지부터 누르세요",),
+            )
+
+        # 바로가기 구역 위치·크기 설정
+        if "ql_position" in data:
+            pos = str(data.get("ql_position", "")).strip()
+            if pos in ("top", "left_top", "left_cal", "right_top"):
+                conn.execute(
+                    "INSERT OR REPLACE INTO settings (key, value) VALUES ('ql_position', ?)",
+                    (pos,),
+                )
+        if "ql_size" in data:
+            size = str(data.get("ql_size", "")).strip()
+            if size in ("sm", "normal", "lg", "xl"):
+                conn.execute(
+                    "INSERT OR REPLACE INTO settings (key, value) VALUES ('ql_size', ?)",
+                    (size,),
                 )
 
         new_pw = str(data.get("new_admin_pw", "")).strip()

@@ -1328,6 +1328,100 @@
   }
   .ql-add-form button { flex: 1 1 100%; }
 
+  /* --- 바로가기 구역 위치·크기 (관리자 설정) --- */
+  #sec-quicklinks {
+    --ql-font: 0.82rem;
+    --ql-pady: 8px;
+    --ql-padx: 10px;
+    --ql-gap: 7px;
+    --ql-cols: 2;
+    --ql-minw: 170px;
+    --ql-emoji: 0.8rem;
+  }
+  #sec-quicklinks.ql-size-sm {
+    --ql-font: 0.76rem; --ql-pady: 6px; --ql-padx: 8px; --ql-gap: 6px;
+    --ql-cols: 2; --ql-minw: 135px; --ql-emoji: 0.72rem;
+  }
+  #sec-quicklinks.ql-size-lg {
+    --ql-font: 0.93rem; --ql-pady: 11px; --ql-padx: 12px; --ql-gap: 8px;
+    --ql-cols: 2; --ql-minw: 200px; --ql-emoji: 0.9rem;
+  }
+  #sec-quicklinks.ql-size-xl {
+    --ql-font: 1.05rem; --ql-pady: 15px; --ql-padx: 15px; --ql-gap: 9px;
+    --ql-cols: 1; --ql-minw: 240px; --ql-emoji: 1.02rem;
+  }
+  #sec-quicklinks .ql-chips {
+    gap: var(--ql-gap);
+    grid-template-columns: repeat(var(--ql-cols), minmax(0, 1fr));
+  }
+  #sec-quicklinks .ql-chip {
+    font-size: var(--ql-font);
+    padding: var(--ql-pady) var(--ql-padx);
+  }
+  #sec-quicklinks .ql-chip-emoji { font-size: var(--ql-emoji); }
+  #sec-quicklinks .ql-chip-label { -webkit-line-clamp: 2; }
+  #sec-quicklinks.ql-size-xl .ql-chip-label { -webkit-line-clamp: 3; font-weight: 800; }
+
+  /* 상단 전체 배치: 화면 너비만큼 가로로 펼침 */
+  #qlTopHost { margin-bottom: 18px; }
+  #qlTopHost:empty { display: none; }
+  #sec-quicklinks.ql-pos-top .ql-chips {
+    grid-template-columns: repeat(auto-fill, minmax(var(--ql-minw), 1fr));
+  }
+  #sec-quicklinks.ql-pos-top .ql-more-btn {
+    max-width: 360px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  /* 오른쪽(공지 위) 배치 */
+  #qlRightHost { margin-bottom: 12px; }
+  #qlRightHost:empty { display: none; }
+  #sec-quicklinks.ql-pos-main .ql-chips,
+  #sec-quicklinks.ql-pos-main .ql-admin-list {
+    grid-template-columns: repeat(auto-fill, minmax(var(--ql-minw), 1fr));
+    display: grid;
+  }
+
+  /* --- 접속 안내 팝업 (페이지 안에서 열려 팝업 차단과 무관) --- */
+  .guide-popup-backdrop { z-index: 1200; }
+  .guide-popup {
+    max-width: 430px;
+    padding: 24px 20px 18px;
+    border-radius: 18px;
+    border-top: 5px solid var(--primary);
+    text-align: center;
+  }
+  body.admin-mode .guide-popup { border-top-color: #d97706; }
+  .guide-popup-title {
+    margin: 0 0 10px;
+    font-size: 1.18rem;
+    font-weight: 800;
+    line-height: 1.38;
+    color: #1e3a8a;
+    word-break: keep-all;
+  }
+  body.admin-mode .guide-popup-title { color: #92400e; }
+  .guide-popup-body {
+    margin: 0 0 18px;
+    font-size: 1.02rem;
+    font-weight: 600;
+    line-height: 1.72;
+    color: var(--text);
+    white-space: pre-line;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+  .guide-popup-actions { display: flex; flex-direction: column; gap: 7px; }
+  .guide-popup-actions .btn-primary { min-height: 48px; font-size: 0.98rem; }
+  .guide-popup-row { display: flex; gap: 7px; }
+  .guide-popup-row button { flex: 1 1 auto; min-height: 42px; }
+  .guide-popup-note {
+    margin: 11px 0 0;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    line-height: 1.5;
+  }
+
   /* --- 모바일(휴대폰) 학생 화면 가독성 --- */
   @media (max-width: 768px) {
     body { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
@@ -1362,6 +1456,7 @@
     .cal-nav { gap: 4px; }
 
     /* 바로가기 */
+    #sec-quicklinks { --ql-font: 0.9rem; --ql-pady: 10px; --ql-padx: 9px; }
     .ql-chip { font-size: 0.9rem; padding: 10px 9px; }
     .ql-admin-row { padding: 8px; }
     .ql-admin-actions button { min-width: 30px; min-height: 30px; }
@@ -1501,8 +1596,11 @@
       <button type="button" class="btn-soft" id="openDmInboxBtn">📬 1:1 메시지함 <span id="dmCountBadge">(0)</span></button>
       <button type="button" class="btn-soft" id="openChatListBtn">💬 1:1 채팅방 <span id="chatCountBadge">(0)</span></button>
       <button type="button" class="btn-soft" id="editSettingsBtn">⚙️ 학교·날씨·설정</button>
+      <button type="button" class="btn-soft" id="openDisplaySettingsBtn">📢 팝업·바로가기 설정</button>
     </div>
   </div>
+
+  <div id="qlTopHost"></div>
 
   <div class="layout-grid">
     <!-- Left Sidebar: Calendar + Weather + School Meal -->
@@ -1570,6 +1668,7 @@
 
     <!-- Right Main: Notices -->
     <section class="main-col" id="sec-notices">
+      <div id="qlRightHost"></div>
       <div class="aud-filter-bar" id="audFilterBar">
         <button type="button" class="aud-filter-btn active" data-aud="ALL">📋 전체 공지</button>
         <button type="button" class="aud-filter-btn" data-aud="학생">🎓 학생 공지</button>
@@ -1927,6 +2026,73 @@
   </div>
 </div>
 
+<div class="modal-backdrop guide-popup-backdrop" id="guidePopupModal" role="dialog" aria-modal="true" aria-labelledby="guidePopupTitle">
+  <div class="modal guide-popup">
+    <h2 class="guide-popup-title" id="guidePopupTitle">📢 안내</h2>
+    <div class="guide-popup-body" id="guidePopupBody">공지부터 누르세요</div>
+    <div class="guide-popup-actions">
+      <button type="button" class="btn-primary" id="guidePopupGoBtn">📋 공지 보러 가기</button>
+      <div class="guide-popup-row">
+        <button type="button" class="btn-soft" id="guidePopupCloseBtn">닫기</button>
+        <button type="button" class="btn-soft" id="guidePopupHideTodayBtn">오늘 하루 보지 않기</button>
+      </div>
+    </div>
+    <p class="guide-popup-note" id="guidePopupNote" style="display:none;">관리자 모드에서는 자동으로 뜨지 않습니다. 학생 화면에서는 접속하자마자 이 팝업이 뜹니다.</p>
+  </div>
+</div>
+
+<!-- Display Settings Modal (팝업 · 바로가기 위치/크기) -->
+<div class="modal-backdrop" id="displayModal">
+  <div class="modal">
+    <h2>📢 팝업 · 🔗 바로가기 표시 설정</h2>
+
+    <div style="border:1px solid var(--border); border-radius:12px; padding:12px 13px; margin-bottom:14px; background:var(--surface-soft);">
+      <label class="checkbox-row" style="margin-bottom:10px;">
+        <input type="checkbox" id="popupEnabledInput">
+        접속할 때 '공지부터 누르세요' 안내 팝업 띄우기
+      </label>
+      <div class="field">
+        <label for="popupTitleInput">팝업 제목</label>
+        <input type="text" id="popupTitleInput" maxlength="40" placeholder="예: 📢 안내">
+      </div>
+      <div class="field" style="margin-bottom:10px;">
+        <label for="popupContentInput">팝업 내용 (줄바꿈 사용 가능)</label>
+        <textarea id="popupContentInput" maxlength="600" style="min-height:84px;" placeholder="예: 공지부터 누르세요"></textarea>
+      </div>
+      <button type="button" class="btn-soft btn-sm" id="popupPreviewBtn">👀 팝업 미리보기</button>
+      <p class="hint-text">페이지 안에서 열리는 팝업이라 휴대폰·PC의 팝업 차단에 걸리지 않습니다. 학생은 '닫기' 또는 '오늘 하루 보지 않기'로 닫을 수 있고, 선생님이 관리자 모드로 들어온 동안에는 자동으로 뜨지 않습니다.</p>
+    </div>
+
+    <div style="border:1px solid var(--border); border-radius:12px; padding:12px 13px; background:var(--surface-soft);">
+      <div class="field">
+        <label for="qlPositionSelect">🔗 바로가기 구역 위치</label>
+        <select id="qlPositionSelect">
+          <option value="top">상단 전체 (공지·일정 위)</option>
+          <option value="left_top">왼쪽 (학사일정 위)</option>
+          <option value="left_cal">왼쪽 (학사일정 아래)</option>
+          <option value="right_top">오른쪽 (공지사항 위)</option>
+        </select>
+      </div>
+      <div class="field" style="margin-bottom:6px;">
+        <label for="qlSizeSelect">🔗 바로가기 버튼 크기</label>
+        <select id="qlSizeSelect">
+          <option value="sm">작게</option>
+          <option value="normal">보통</option>
+          <option value="lg">크게</option>
+          <option value="xl">아주 크게</option>
+        </select>
+      </div>
+      <p class="hint-text">위치·크기는 고르는 즉시 학생 화면에 적용되고 저장됩니다.</p>
+    </div>
+
+    <p class="error-text" id="displayError" style="display:none;"></p>
+    <div class="modal-footer">
+      <button type="button" class="btn-soft" id="displayCancelBtn">닫기</button>
+      <button type="button" class="btn-primary" id="displaySaveBtn">팝업 저장</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toastEl"></div>
 
 <script>
@@ -2181,8 +2347,10 @@
 
     renderWeatherRegionOptions();
     renderQuickLinks();
+    applyQuickLinkLayout();
     renderCalendar();
     renderPosts();
+    maybeShowGuidePopup();
   }
 
   // --- 바로가기 링크 (Quick links) ---
@@ -2431,6 +2599,158 @@
       showToast("바로가기를 삭제했어요.");
     } catch (e) { showToast(e.message); }
   }
+
+  // --- 바로가기 구역 위치·크기 반영 ---
+  const QL_POSITIONS = ["top", "left_top", "left_cal", "right_top"];
+  const QL_SIZES = ["sm", "normal", "lg", "xl"];
+
+  function currentQlPosition() {
+    const p = (state.settings || {}).ql_position;
+    return QL_POSITIONS.includes(p) ? p : "left_top";
+  }
+  function currentQlSize() {
+    const sz = (state.settings || {}).ql_size;
+    return QL_SIZES.includes(sz) ? sz : "normal";
+  }
+
+  function applyQuickLinkLayout() {
+    const sec = $("sec-quicklinks");
+    if (!sec) return;
+    const pos = currentQlPosition();
+    const size = currentQlSize();
+    sec.classList.remove(
+      "ql-pos-top", "ql-pos-side", "ql-pos-main",
+      "ql-size-sm", "ql-size-normal", "ql-size-lg", "ql-size-xl"
+    );
+    sec.classList.add("ql-size-" + size);
+
+    const aside = document.querySelector(".sidebar");
+    const calendar = $("sec-calendar");
+    const topHost = $("qlTopHost");
+    const rightHost = $("qlRightHost");
+
+    if (pos === "top" && topHost) {
+      topHost.appendChild(sec);
+      sec.classList.add("ql-pos-top");
+    } else if (pos === "right_top" && rightHost) {
+      rightHost.appendChild(sec);
+      sec.classList.add("ql-pos-main");
+    } else if (pos === "left_cal" && aside && calendar && calendar.parentNode === aside) {
+      aside.insertBefore(sec, calendar.nextSibling);
+      sec.classList.add("ql-pos-side");
+    } else if (aside) {
+      aside.insertBefore(sec, aside.firstChild);
+      sec.classList.add("ql-pos-side");
+    }
+  }
+
+  // --- 접속 안내 팝업 (인페이지 모달: 팝업 차단과 무관) ---
+  const GUIDE_POPUP_HIDE_KEY = "homeroom_guide_popup_hidden_date";
+  let guidePopupShownOnce = false;
+
+  function guidePopupHiddenToday() {
+    try {
+      return localStorage.getItem(GUIDE_POPUP_HIDE_KEY) === fmtDate(getTodayKST());
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function fillGuidePopupFromState() {
+    const s = state.settings || {};
+    $("guidePopupTitle").textContent = s.popup_title || "📢 안내";
+    $("guidePopupBody").textContent = s.popup_content || "공지부터 누르세요";
+    $("guidePopupNote").style.display = effectiveAdmin() ? "block" : "none";
+  }
+
+  function openGuidePopup() {
+    $("guidePopupModal").classList.add("open");
+  }
+  function closeGuidePopup() {
+    $("guidePopupModal").classList.remove("open");
+  }
+
+  function maybeShowGuidePopup() {
+    const s = state.settings || {};
+    if (typeof s.popup_enabled !== "boolean") return;
+    if (!s.popup_enabled) return;
+    if (effectiveAdmin()) return; // 관리자 모드에서는 자동으로 띄우지 않음
+    if (guidePopupShownOnce) return;
+    if (guidePopupHiddenToday()) return;
+    guidePopupShownOnce = true;
+    fillGuidePopupFromState();
+    openGuidePopup();
+  }
+
+  $("guidePopupCloseBtn").onclick = closeGuidePopup;
+  $("guidePopupHideTodayBtn").onclick = () => {
+    try { localStorage.setItem(GUIDE_POPUP_HIDE_KEY, fmtDate(getTodayKST())); } catch (e) {}
+    closeGuidePopup();
+    showToast("오늘은 이 안내를 다시 띄우지 않아요.");
+  };
+  $("guidePopupGoBtn").onclick = () => {
+    closeGuidePopup();
+    const target = $("sec-notices");
+    if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  // --- 팝업 · 바로가기 표시 설정 (관리자) ---
+  function openDisplayModal() {
+    const s = state.settings || {};
+    $("popupEnabledInput").checked = s.popup_enabled !== false;
+    $("popupTitleInput").value = s.popup_title || "📢 안내";
+    $("popupContentInput").value = s.popup_content || "공지부터 누르세요";
+    $("qlPositionSelect").value = currentQlPosition();
+    $("qlSizeSelect").value = currentQlSize();
+    $("displayError").style.display = "none";
+    $("displayModal").classList.add("open");
+  }
+  $("openDisplaySettingsBtn").onclick = openDisplayModal;
+  $("displayCancelBtn").onclick = () => $("displayModal").classList.remove("open");
+
+  $("popupPreviewBtn").onclick = () => {
+    $("guidePopupTitle").textContent = $("popupTitleInput").value.trim() || "📢 안내";
+    $("guidePopupBody").textContent = $("popupContentInput").value.trim() || "공지부터 누르세요";
+    $("guidePopupNote").style.display = "block";
+    openGuidePopup();
+  };
+
+  async function saveDisplaySettings(payload, okMsg) {
+    try {
+      const res = await apiFetch("api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(Object.assign({ admin_pw: adminPw }, payload)),
+      });
+      if (res && res.state) {
+        state = res.state;
+        render();
+      }
+      if (okMsg) showToast(okMsg);
+      return true;
+    } catch (e) {
+      $("displayError").textContent = e.message;
+      $("displayError").style.display = "block";
+      return false;
+    }
+  }
+
+  $("qlPositionSelect").onchange = () =>
+    saveDisplaySettings({ ql_position: $("qlPositionSelect").value }, "바로가기 위치를 적용했어요.");
+  $("qlSizeSelect").onchange = () =>
+    saveDisplaySettings({ ql_size: $("qlSizeSelect").value }, "바로가기 크기를 적용했어요.");
+
+  $("displaySaveBtn").onclick = async () => {
+    const payload = {
+      popup_enabled: $("popupEnabledInput").checked,
+      popup_title: $("popupTitleInput").value,
+      popup_content: $("popupContentInput").value,
+      ql_position: $("qlPositionSelect").value,
+      ql_size: $("qlSizeSelect").value,
+    };
+    const ok = await saveDisplaySettings(payload, "팝업·바로가기 설정을 저장했어요.");
+    if (ok) $("displayModal").classList.remove("open");
+  };
 
   // --- Calendar ---
   function renderCalendar() {
